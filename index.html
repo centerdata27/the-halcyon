@@ -125,6 +125,7 @@ details[open] summary::after{content:"–"}
 /* modal */
 .modal{position:fixed;inset:0;background:rgba(3,8,10,.6);z-index:10;display:none;align-items:center;justify-content:center;padding:16px}
 .modal.show{display:flex}
+#resetDlg{z-index:20}
 .modal .box{width:min(860px,100%);max-height:min(760px,92vh);display:flex;flex-direction:column}
 .mtools{display:flex;gap:8px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
 .mtools input,.mtools select{background:var(--lac2);border:1px solid var(--line);border-radius:8px;padding:0 10px;min-height:40px;font-size:16px}
@@ -318,13 +319,23 @@ details[open] summary::after{content:"–"}
   </div>
 </div>
 
+<div class="modal" id="resetDlg" role="dialog" aria-modal="true" aria-labelledby="resetH">
+  <div class="box glass" style="width:min(520px,100%);padding:22px 24px">
+    <h2 id="resetH" style="margin:0 0 8px;font:600 26px/1.1 'Cormorant Garamond',serif">Start the whole game over?</h2>
+    <p style="margin:0 0 12px;color:#d9d3c7">This erases every saved shift, your ticket history, stats, revenue, reviews and staff log on this device, and opens a brand-new hotel at 16:30 on Monday. It can't be undone.</p>
+    <label style="display:flex;gap:10px;align-items:center;margin:0 0 6px;font-size:14px"><input type="checkbox" id="keepCustom" class="chk"> Keep the scenarios I wrote or edited</label>
+    <p class="mute" style="margin:0 0 16px">Want a copy first? Records → Data → Download a backup.</p>
+    <div class="acts"><button class="btn" id="resetYes" style="border-color:var(--p1);color:var(--p1)">Yes, erase everything</button><button class="btn gold" id="resetNo">Cancel</button></div>
+  </div>
+</div>
+
 <div class="intro" id="intro">
   <div class="box glass">
     <h1>The Halcyon</h1>
     <p>A 54-floor luxury hotel on Central Park South: 244 rooms, master and presidential suites, and every department in its own office. Choose where you want to work. You play Kevin Delacruz as the head of that department, with your own team, office and day-to-day situations. People come and go: staff get hired, resign and get let go as the days run.</p>
     <div id="contWrap"></div>
     <div class="dgrid" id="dgrid"></div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px"><button class="btn" id="introSkip">Look around the tower first</button><small style="margin:0">Fictional hotel. All guests, staff and incidents are simulated. Switching departments starts a fresh shift.</small></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px"><button class="btn" id="introSkip">Look around the tower first</button><button class="btn" id="resetOpen2">Reset game</button><small style="margin:0">Fictional hotel. All guests, staff and incidents are simulated. Switching departments starts a fresh shift.</small></div>
   </div>
 </div>
 

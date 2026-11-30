@@ -23,6 +23,7 @@ Everything runs in the browser. The routing, fixes and staffing are simulated in
 ## Features
 
 **The building**
+- **Reset game** — start completely over from the department picker or Records → Data. Erases every save, ticket, stat and review on this device (with an option to keep scenarios you wrote).
 - 54 floors plus two basement levels, with Central Park, the lake, the skating rink and the Manhattan skyline around it
 - 244 rooms: 228 deluxe rooms, 12 master suites and 4 presidential suites
 - Every department in its own office, from the data center and security command center in the basement to executive offices on 53

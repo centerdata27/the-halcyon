@@ -1506,7 +1506,7 @@ function snapshot() {
     savedAt: Date.now(), version: 2 };
 }
 async function autosave() {
-  if (!started || !S.saveId) return;
+  if (!started || !S.saveId || resetting) return;
   const sv = snapshot();
   await DB.put('saves', sv); await DB.put('meta', { id: sv.id, dept: sv.dept }, 'last');
   SLOTS[sv.dept] = sv; LASTSAVE = sv; lastSaved = Date.now();
@@ -1679,7 +1679,8 @@ async function recData() {
     <div class="rbar"><button class="btn gold" id="saveNow">Save now</button><button class="btn" id="expJson">Download a backup</button><button class="btn" id="copyJson">Copy the backup</button><label class="btn" for="impFile">Restore a backup</label><input type="file" id="impFile" accept="application/json,.json" hidden></div></div>
     <div class="rsec"><h3>Player name</h3><p class="mute">Used on the cloud leaderboard.</p><div class="rbar"><input id="pName" class="inp" maxlength="40" value="${esc(playerName)}" aria-label="Player name"><button class="btn" id="saveName">Save name</button></div></div>
     <div class="rsec"><h3>Cloud database</h3><p class="mute">${Cloud.configured ? (Cloud.ready ? 'Connected. Every ticket you resolve is also added to the shared history and the leaderboard.' : 'Set up, but not reachable right now: ' + esc(Cloud.error)) : 'Not connected yet. Create a free Supabase project, run supabase/schema.sql in its SQL editor, then paste the project URL and anon key into config.js. The README has the steps.'}</p></div>
-    <div class="rsec"><h3>Start over</h3><p class="mute">Start a fresh ${esc(DEPT.name)} shift. Your ticket history stays on record.</p><button class="btn" id="resetShift">Start a new ${esc(DEPT.short)} shift</button></div>`;
+    <div class="rsec"><h3>Start over</h3><p class="mute">Start a fresh ${esc(DEPT.name)} shift. Your ticket history stays on record.</p><button class="btn" id="resetShift">Start a new ${esc(DEPT.short)} shift</button></div>
+    <div class="rsec"><h3>Reset the whole game</h3><p class="mute">Erase every saved shift, ticket, stat and review on this device and start a brand-new hotel.</p><button class="btn" id="resetOpen" style="border-color:var(--p1);color:var(--p1)">Reset game</button></div>`;
 }
 function download(name, text, type) {
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800); toast(`Downloading ${name}. If nothing appears, use Copy instead.`); }
@@ -1687,6 +1688,20 @@ function download(name, text, type) {
 }
 function copyText(text) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('Copied to your clipboard.'), () => toast('This browser blocked copying.')); }
 $('#recBtn').onclick = () => openRecords('overview');
+let resetting = false;
+function openReset() { $('#keepCustom').checked = false; $('#resetDlg').classList.add('show'); setTimeout(() => $('#resetNo').focus(), 30); }
+function closeReset() { $('#resetDlg').classList.remove('show'); }
+$('#resetOpen2').onclick = openReset;
+$('#resetNo').onclick = closeReset;
+$('#resetDlg').addEventListener('click', e => { if (e.target.id === 'resetDlg') closeReset(); });
+$('#resetYes').onclick = async () => {
+  const b = $('#resetYes'); b.disabled = true; b.textContent = 'Erasing…'; resetting = true;
+  const keep = $('#keepCustom').checked ? (await DB.all('scenarios')).filter(x => x.custom || x.edited) : [];
+  for (const n of ['saves', 'tickets', 'people', 'scenarios', 'meta']) await DB.clear(n);
+  if (keep.length) await DB.bulkPut('scenarios', keep);
+  try { localStorage.removeItem('halcyon'); } catch (e) {}
+  location.reload();
+};
 $('#rateChip').onclick = $('#revChip').onclick = $('#ghChip').onclick = () => openRecords('perf');
 $('#recClose').onclick = () => recEl.classList.remove('show');
 recEl.addEventListener('click', e => { if (e.target.id === 'rec') recEl.classList.remove('show'); });
@@ -1711,6 +1726,7 @@ $('#recBody').addEventListener('click', async e => {
   else if (b.id === 'scCancel') { scEditing = null; openRecords('scen'); }
   else if (b.id === 'scRevert') { const orig = DEPTS.flatMap(d => rawFor(d).map(l => parseLine(l, d.key))).find(r => r.key === scEditing); if (orig) { const cur = SCEN.find(q => q.key === scEditing); orig.enabled = !cur || cur.enabled !== false; await DB.put('scenarios', orig); await reloadScenarios(); } scEditing = null; toast('Original scenario restored.'); openRecords('scen'); }
   else if (b.dataset.del) { if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; return; } await DB.del('scenarios', b.dataset.del); await reloadScenarios(); toast('Scenario deleted.'); openRecords('scen'); }
+  else if (b.id === 'resetOpen') openReset();
   else if (b.id === 'saveNow') { await autosave(); toast(S.saveId ? 'Saved.' : 'Pick a department first.'); openRecords('data'); }
   else if (b.id === 'expJson') download(`halcyon-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await DB.exportAll()), 'application/json');
   else if (b.id === 'copyJson') copyText(JSON.stringify(await DB.exportAll()));
@@ -1741,7 +1757,7 @@ $('#fUp').onclick = () => stepFloor(1); $('#fDown').onclick = () => stepFloor(-1
 function stepFloor(d) { if (viewFloor == null) return; const i = FLOORS.findIndex(f => f.n === viewFloor) + d; if (FLOORS[i]) enterFloor(FLOORS[i].n); }
 addEventListener('keydown', e => {
   if (e.target.matches('input,select,textarea')) return;
-  if (e.key === 'Escape') { if (recEl.classList.contains('show')) recEl.classList.remove('show'); else if (started && !$('#intro').classList.contains('hide')) $('#intro').classList.add('hide'); else if ($('#lib').classList.contains('show')) $('#lib').classList.remove('show'); else if (openId) { openId = null; renderOps(); } else if (viewFloor != null) enterTower(); }
+  if (e.key === 'Escape') { if ($('#resetDlg').classList.contains('show')) closeReset(); else if (recEl.classList.contains('show')) recEl.classList.remove('show'); else if (started && !$('#intro').classList.contains('hide')) $('#intro').classList.add('hide'); else if ($('#lib').classList.contains('show')) $('#lib').classList.remove('show'); else if (openId) { openId = null; renderOps(); } else if (viewFloor != null) enterTower(); }
   else if (e.key === ' ') { e.preventDefault(); setSpeed(S.speed ? 0 : lastSpeed); }
   else if (e.key === 'ArrowUp' && viewFloor != null) { e.preventDefault(); stepFloor(1); }
   else if (e.key === 'ArrowDown' && viewFloor != null) { e.preventDefault(); stepFloor(-1); }
