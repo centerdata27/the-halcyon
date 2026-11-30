@@ -67,6 +67,12 @@ Each department has its own team, office, operations console and scenario librar
 
 ![VIPs tab and a presidential suite](docs/vips-presidential-suite.jpg)
 
+**Five-star rating, guests and revenue, live**
+- **Guest rating** in the top bar at all times, with its five-star status: Five-Star at 4.70 and above, at risk below that. Guest problems fixed on time raise it; late fixes, wrong fixes and guests kept waiting lower it, and VIP guests count double. A 24-hour trend line, what moved it, and guest reviews written from what actually happened.
+- **Guests in house**, counted from occupancy, party sizes by room type and VIP parties.
+- **Revenue today**, earned minute by minute from rooms ($1,195 to $18,500 a night), Aurelia, in-room dining, the bars, banquets, the spa and retail, each with its own busy hours. Occupancy, ADR and RevPAR, a night audit that closes each day, and the past week.
+- **Operations cost money.** An outage in a restaurant, bar, spa or ballroom cuts its sales while it lasts, late fixes for guests cost service credits, and rooms out of order lose their rate. Everything lost is itemized.
+
 **A real database behind the game**
 - **Saves itself.** Your shift is saved every 20 seconds and whenever you leave, with a save for each department. Next time you open the game, press **Continue** and you're back at the same hotel time, with the same team, open tickets, VIPs and Employees of the Month wall.
 - **Ticket history.** Every resolved ticket is stored: what it was, where, priority, VIP guest, minutes to fix, whether the SLA was met, who fixed it and whether it was fixed right the first time. Filter by department or shift and export it as CSV.

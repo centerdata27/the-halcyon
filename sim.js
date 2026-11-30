@@ -922,7 +922,7 @@ function spawnAmbient(g, z, y, seats, walk) {
 /* ================= SIMULATION STATE ================= */
 const S = { t: 16.5 * 60, day: 0, speed: 1, auto: true, load: 'Normal', autoGen: true, tickets: [], resolved: [], seq: 1040, pend: [],
   guest: 4.82, stat: { resolved: 0, inSla: 0, mins: 0, first: 0, decided: 0, auto: 0 }, hour: 16.5,
-  staff: {}, eom: [], people: [], hires: 0, leavers: 0, nextStaff: 16.5 * 60 + 25, nextTurn: 16.5 * 60 + 200 };
+  staff: {}, eom: [], people: [], rev: null, rateLog: [], rateHist: [], reviews: [], lastGuest: null, nextReview: 0, lastHour: 0, hires: 0, leavers: 0, nextStaff: 16.5 * 60 + 25, nextTurn: 16.5 * 60 + 200 };
 const SLA = { 1: 15, 2: 30, 3: 120, 4: 480 };
 const LOAD = { Calm: 22, Normal: 11, Busy: 5.5, Storm: 2.5 };
 const CAP = { Calm: 8, Normal: 14, Busy: 22, Storm: 34 };
@@ -1210,14 +1210,20 @@ function finish(tk, a, ok) {
     tk.status = 'Resolved'; tk.stage = 6; tk.resolvedAt = S.t; tk.tech = a;
     const mins = S.t - tk.created, inSla = mins <= SLA[tk.p];
     S.stat.resolved++; S.stat.mins += mins; if (inSla) S.stat.inSla++; if (!tk.tried.length && !tk.auto && tk.choice) S.stat.first++; if (tk.auto) S.stat.auto++;
-    if (tk.sc.from === 'guest') S.guest = Math.min(5, Math.max(3, S.guest + (inSla ? .012 : -.035)));
+    if (tk.sc.from === 'guest' || tk.vip) {
+      rate((inSla ? .012 : -.035) * (tk.vip ? 2 : 1), `${tk.vip ? 'VIP · ' : ''}${tk.sc.title}: ${inSla ? 'fixed in ' + Math.round(mins) + ' min' : 'fixed late, after ' + Math.round(mins) + ' min'}`);
+      S.lastGuest = { title: tk.sc.title, mins: Math.round(mins), inSla };
+      if (!inSla) addLoss(tk.vip ? rnd(1500, 3000) : rnd(75, 250), `Service credit: ${tk.sc.title}${tk.vip ? ' (VIP ' + tk.vip.short + ')' : ''}`);
+    }
+    if (/walked/i.test(tk.sc.title)) addLoss(900, 'Walked a guest to a partner hotel for the night');
+    if (tk.lostRev > 25) addLoss(tk.lostRev, `Lost sales during “${tk.sc.title}”`, true);
     log(tk, `Resolved by ${a.name} in ${Math.round(mins)} min${inSla ? '' : ' (SLA missed)'}${tk.ch === 'InTell' ? '. InTell let the guest know.' : ''}`);
     S.tickets = S.tickets.filter(t => t !== tk); S.resolved.unshift(tk); S.resolved.length = Math.min(S.resolved.length, 60);
     applyEffect(tk.sc.effect); recordTicket(tk, a, mins, inSla);
     say(`${tk.id} resolved · ${tk.sc.title}`, 0);
   } else {
     tk.tried.push(tk.choice); log(tk, `“${tk.choice}” didn't fix it. Symptoms persist.`);
-    if (tk.sc.from === 'guest') S.guest = Math.max(3, S.guest - .02);
+    if (tk.sc.from === 'guest' || tk.vip) rate(-.02, `Wrong fix tried first: ${tk.sc.title}`);
     tk.choice = null; tk.tech = null; tk.stage = 2;
     if (S.auto) choose(tk, tk.sc.fix, true); else tk.status = 'Awaiting you';
     say(`${tk.id}: that fix didn't work. Try another.`, 2);
@@ -1364,6 +1370,111 @@ document.querySelector('.mobnav').addEventListener('click', e => {
   document.body.classList.toggle('sheet', p !== 'none');
   document.querySelectorAll('.mobnav button').forEach(x => x.setAttribute('aria-pressed', x === b));
 });
+/* ================= PERFORMANCE: five-star rating and revenue ================= */
+const FIVE_STAR = 4.70, AT_RISK = 4.50;
+const rateStatus = g => g >= FIVE_STAR ? { label: 'Five-Star', cls: 'five' } : g >= AT_RISK ? { label: 'Five-Star at risk', cls: 'risk' } : { label: 'Below five-star', cls: 'low' };
+const starStr = g => { const n = Math.max(0, Math.min(5, Math.round(g))); return '★'.repeat(n) + '☆'.repeat(5 - n); };
+function rate(d, reason) {
+  const before = rateStatus(S.guest).cls;
+  S.guest = Math.min(5, Math.max(3, S.guest + d));
+  S.rateLog.unshift({ t: S.t, d, reason }); S.rateLog.length = Math.min(S.rateLog.length, 40);
+  const after = rateStatus(S.guest).cls;
+  if (before !== after) { if (after === 'five') say(`The Halcyon is back at a five-star rating: ${S.guest.toFixed(2)}.`, 0); else toast(`⚠ Guest rating ${S.guest.toFixed(2)}: ${rateStatus(S.guest).label}.`); }
+}
+const RATES = { 'Deluxe Park View': 1450, 'Deluxe City View': 1195, 'Park Master Suite': 4800, 'Skyline Master Suite': 4200, 'Presidential Suite · Central Park': 18500, 'Presidential Suite · Skyline': 16000 };
+const OUTLETS = [
+  { key: 'aurelia', name: 'Aurelia Restaurant', daily: 38000, w: [0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0, 1, 4, 4, 2, 1, 1, 2, 6, 9, 9, 8, 5, 2] },
+  { key: 'ird', name: 'In-Room Dining', daily: 14000, w: [1, 1, .5, .3, .3, 1, 4, 7, 7, 5, 2, 2, 3, 3, 2, 1, 1, 2, 4, 5, 5, 4, 3, 2] },
+  { key: 'champ', name: 'Champagne Bar', daily: 9000, w: [2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 3, 4, 6, 7, 7, 6, 5, 3] },
+  { key: 'sky', name: 'Sky Bar & Terrace', daily: 16000, w: [5, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 6, 8, 9, 9, 8, 7] },
+  { key: 'club', name: 'Club Lounge', daily: 3000, w: [0, 0, 0, 0, 0, 0, 2, 5, 5, 3, 1, 1, 1, 1, 1, 1, 2, 4, 4, 3, 1, 0, 0, 0] },
+  { key: 'events', name: 'Banquets & events', daily: 42000, w: [0, 0, 0, 0, 0, 0, 0, 1, 3, 4, 4, 5, 6, 5, 3, 2, 2, 3, 6, 8, 8, 6, 3, 1] },
+  { key: 'spa', name: 'Spa, pool & fitness', daily: 17000, w: [0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 3, 2, 0, 0] },
+  { key: 'other', name: 'Boutique, valet & minibar', daily: 8000, w: [1, 0, 0, 0, 0, 0, 1, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 2, 1] }];
+OUTLETS.forEach(o => { o.sum = o.w.reduce((a, b) => a + b, 0); });
+const FNB = ['aurelia', 'ird', 'champ', 'sky', 'club'];
+const ZONE_OUTLET = { 'Aurelia Restaurant': 'aurelia', 'Aurelia Kitchen': 'aurelia', 'Private Dining': 'aurelia', 'Wine Cellar & Host': 'aurelia', 'Champagne Bar': 'champ',
+  'Halcyon Sky Bar': 'sky', 'Sky Terrace': 'sky', 'Sky Kitchen': 'sky', 'Club Lounge': 'club', 'In-Room Dining': 'ird', 'Main Kitchen': 'ird', 'Grand Ballroom': 'events',
+  'Sales & Catering': 'events', 'Meeting Rooms': 'events', 'Event Tech & AV': 'events', 'Spa': 'spa', 'Spa Reception': 'spa', 'Pool': 'spa', 'Fitness': 'spa', 'Halcyon Boutique': 'other' };
+const occRate = () => .88 + .04 * Math.sin(S.t / 300);
+const newRevDay = () => ({ rooms: 0, roomNights: 0, lost: 0, ...Object.fromEntries(OUTLETS.map(o => [o.key, 0])) });
+const revTotal = d => d.rooms + OUTLETS.reduce((a, o) => a + d[o.key], 0);
+const fnbTotal = d => FNB.reduce((a, k) => a + d[k], 0);
+const money = (n, compact) => compact && n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : compact && n >= 1e4 ? '$' + (n / 1e3).toFixed(1) + 'K' : '$' + Math.round(n).toLocaleString('en-US');
+function outOfOrder() { const o = new Set(); S.tickets.forEach(t => { if (t.loc.zone.room && /bed bugs|leaking from ceiling/i.test(t.sc.title)) o.add(t.loc.zone.room); }); return o; }
+function roomDaily() {
+  const ooo = outOfOrder(), vipRooms = new Set(VIPS.filter(v => v.status === 'In house').map(v => v.room)), occ = occRate();
+  let rev = 0, nights = 0, lost = 0;
+  for (const r of ROOMS) { const rt = RATES[r.rtype] || 1200, o = vipRooms.has(r.room) ? 1 : occ; if (ooo.has(r.room)) { lost += rt * o; continue; } rev += rt * o; nights += o; }
+  return { rev, nights, lost };
+}
+const PARTY = { room: 1.7, suite: 2.6, pres: 3.8 };
+function inHouse() {
+  const ooo = outOfOrder(), vip = new Map(VIPS.filter(v => v.status === 'In house').map(v => [v.room, v])), occ = occRate();
+  let rooms = 0, guests = 0;
+  for (const r of ROOMS) { if (ooo.has(r.room)) continue; const v = vip.get(r.room), o = v ? 1 : occ; rooms += o; guests += o * (PARTY[r.kind] || 1.7) + (v ? (v.detail || 0) : 0); }
+  return { rooms: Math.round(rooms), guests: Math.round(guests), vips: vip.size };
+}
+function outletHit(key) {
+  let f = 1, worst = null;
+  for (const t of S.tickets) {
+    const o = ZONE_OUTLET[t.loc.zone.name];
+    const hit = o === key || (!o && FNB.includes(key) && t.p <= 2 && /Payments|POS|Internet edge|Ordering/i.test(t.sc.sys + ' ' + t.sc.cat));
+    if (hit) { const k = [0, .35, .6, .85, .95][t.p]; if (k < f) { f = k; worst = t; } }
+  }
+  return { f, worst };
+}
+function accrue(T, hour, live) {
+  const R = S.rev.today, rd = roomDaily(), m = T / 1440;
+  R.rooms += rd.rev * m; R.roomNights += rd.nights * m; R.lost += rd.lost * m;
+  for (const o of OUTLETS) {
+    const base = o.daily * o.w[hour] / o.sum * T / 60, hit = live ? outletHit(o.key) : { f: 1 };
+    R[o.key] += base * hit.f;
+    if (hit.f < 1) { const l = base * (1 - hit.f); R.lost += l; hit.worst.lostRev = (hit.worst.lostRev || 0) + l; }
+  }
+}
+function closeDay(newDay) {
+  const R = S.rev.today, total = revTotal(R);
+  if (total > 0) {
+    S.rev.hist.unshift({ day: S.rev.day, total, rooms: R.rooms, fnb: fnbTotal(R), events: R.events, spa: R.spa, lost: R.lost, adr: R.roomNights ? R.rooms / R.roomNights : 0, revpar: R.rooms / ROOMS.length, occ: Math.min(1, R.roomNights / ROOMS.length), rating: S.guest });
+    S.rev.hist.length = Math.min(S.rev.hist.length, 14);
+    say(`Night audit closed ${DAYS[S.rev.day % 7]}: ${money(total)} in revenue, RevPAR ${money(R.rooms / ROOMS.length)}.`, 0);
+  }
+  S.rev.day = newDay; S.rev.today = newRevDay(); S.rev.losses = [];
+}
+function addLoss(amount, reason, counted) { if (!counted) S.rev.today.lost += amount; S.rev.losses.unshift({ t: S.t, amount: Math.round(amount), reason }); S.rev.losses.length = Math.min(S.rev.losses.length, 40); }
+const REV5 = ['Flawless stay. The view of Central Park from our room was unreal.', 'The concierge got us Broadway tickets in under an hour.', 'Dinner at Aurelia on the 36th floor was the highlight of our trip.',
+  'The staff remembered our names from the first day.', 'The Sky Bar at sunset is worth the trip on its own.', 'Every single person here made us feel looked after.'];
+const REV4 = ['Beautiful hotel. Room service took a little longer than expected one night.', 'Great stay overall, though the Wi-Fi was slow one evening.', 'Lovely suite and staff. Check-in was a bit busy.'];
+const REV3 = ['Gorgeous property, but a problem in our room took too long to sort out.', 'The staff were kind, but we waited a long time for help.'];
+function reviewTick() {
+  const g = S.guest, lg = S.lastGuest, r = Math.random();
+  let stars = g >= 4.85 ? 5 : g >= FIVE_STAR ? (r < .8 ? 5 : 4) : g >= AT_RISK ? (r < .5 ? 4 : 3) : (r < .3 ? 4 : 3), text;
+  if (lg && !lg.used && Math.random() < .6) { lg.used = true;
+    if (lg.inSla) { stars = Math.max(stars, 5); text = `Our “${lg.title.toLowerCase()}” issue was fixed in ${lg.mins} minutes. That's real five-star service.`; }
+    else { stars = Math.min(stars, 3); text = `“${lg.title}” took ${lg.mins} minutes to fix. Not what I expect from a five-star hotel.`; } }
+  else text = pick(stars === 5 ? REV5 : stars === 4 ? REV4 : REV3);
+  const who = pick(['A couple from London', 'A family from Madrid', 'A business traveler from Chicago', 'A guest from Tokyo', 'A couple from Toronto', 'A returning guest', 'A guest from São Paulo', 'A guest from Dubai']);
+  S.reviews.unshift({ t: S.t, stars, text, who }); S.reviews.length = Math.min(S.reviews.length, 20);
+  say(`New review ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)} “${text}”`, 0);
+}
+function perfTick(T) {
+  const day = Math.floor(S.t / 1440); if (day !== S.rev.day) closeDay(day);
+  accrue(T, Math.floor(S.hour), true);
+  const hr = Math.floor(S.t / 60);
+  if (hr !== S.lastHour) { S.lastHour = hr; S.guest += (4.80 - S.guest) * .06; S.rateHist.push({ t: S.t, g: S.guest }); if (S.rateHist.length > 48) S.rateHist.shift(); }
+  if (S.t > S.nextReview) { S.nextReview = S.t + rnd(90, 180); reviewTick(); }
+}
+function seedPerformance() {
+  const day = Math.floor(S.t / 1440);
+  S.rev = { day, today: newRevDay(), losses: [], hist: [] };
+  for (let m = day * 1440; m < S.t; m += 10) accrue(Math.min(10, S.t - m), Math.floor((m / 60) % 24), false);
+  for (let i = 1; i <= 6; i++) { const total = rnd(470000, 545000), rooms = total * rnd(.68, .72), occ = rnd(.84, .93);
+    S.rev.hist.push({ day: day - i, total, rooms, fnb: total * .16, events: total * .08, spa: total * .03, lost: rnd(1200, 9000), adr: rooms / (occ * ROOMS.length), revpar: rooms / ROOMS.length, occ, rating: rnd(4.74, 4.88) }); }
+  S.rateHist = Array.from({ length: 24 }, (_, i) => ({ t: S.t - (24 - i) * 60, g: 4.8 + Math.sin(i / 3) * .03 + rnd(-.015, .015) }));
+  S.rateLog = []; S.reviews = []; S.nextReview = S.t + 40; S.lastHour = Math.floor(S.t / 60);
+}
+
 /* ================= SAVES (local database) ================= */
 let started = false, SLOTS = {}, LASTSAVE = null, playerName = 'Kevin Delacruz', saveT = 0, lastSaved = 0;
 const SEED_VERSION = 1;
@@ -1390,8 +1501,9 @@ function snapshot() {
     speed: S.speed || lastSpeed, auto: S.auto, load: S.load, autoGen: S.autoGen,
     team: responders.filter(a => !a.player && !a.leaving).map(a => ({ spec: a.spec, name: a.name, newHire: !!a.newHire, joined: a.joined || 0 })),
     vips: VIPS.map(v => ({ ...v })),
-    open: S.tickets.map(t => ({ key: t.sc.key, zone: t.loc.zone.name, floor: t.loc.floor, room: t.loc.zone.room || null, created: t.created })),
-    savedAt: Date.now(), version: 1 };
+    open: S.tickets.map(t => ({ key: t.sc.key, zone: t.loc.zone.name, floor: t.loc.floor, room: t.loc.zone.room || null, created: t.created, breached: !!t.breached, lostRev: t.lostRev || 0 })),
+    rev: JSON.parse(JSON.stringify(S.rev)), rateLog: S.rateLog.slice(0, 40), rateHist: S.rateHist.slice(-48), reviews: S.reviews.slice(0, 20), lastGuest: S.lastGuest, nextReview: S.nextReview,
+    savedAt: Date.now(), version: 2 };
 }
 async function autosave() {
   if (!started || !S.saveId) return;
@@ -1415,7 +1527,8 @@ function restoreGame(sv) {
   (sv.team || []).forEach(m => { const b = mkMember({ ...m.spec, name: m.name }); if (m.newHire) { b.newHire = true; b.joined = m.joined; } responders.push(b); });
   VIPS.length = 0; (sv.vips || []).forEach(v => { if (v.status === 'Arriving now') { v.status = 'Arriving'; v.eta = S.t + 1; } VIPS.push(v); });
   nextVip = sv.nextVip || S.t + 400; dirtyVip = true;
-  (sv.open || []).forEach(o => { const sc = SC.find(x => x.key === o.key); if (!sc) return; const z = ZONES.find(q => q.name === o.zone && q.floor === o.floor); const tk = createTicket(sc, o.room, true, z); if (tk) tk.created = o.created; });
+  if (sv.rev) { S.rev = sv.rev; S.rateLog = sv.rateLog || []; S.rateHist = sv.rateHist || []; S.reviews = sv.reviews || []; S.lastGuest = sv.lastGuest || null; S.nextReview = sv.nextReview || S.t + 60; S.lastHour = Math.floor(S.t / 60); } else seedPerformance();
+  (sv.open || []).forEach(o => { const sc = SC.find(x => x.key === o.key); if (!sc) return; const z = ZONES.find(q => q.name === o.zone && q.floor === o.floor); const tk = createTicket(sc, o.room, true, z); if (tk) { tk.created = o.created; tk.breached = !!o.breached; tk.lostRev = o.lostRev || 0; } });
   drawEOM(); syncControls(); setSpeed(sv.speed || 1);
   say(`Welcome back, ${DEPT.title}. Your shift picked up where you left off.`, 0);
   if (viewFloor != null) buildInterior(viewFloor);
@@ -1465,8 +1578,32 @@ async function openRecords(t) {
   recTab = t; recEl.classList.add('show');
   document.querySelectorAll('#recTabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.rt === t));
   const body = $('#recBody'); body.innerHTML = '<div class="empty">Loading…</div>';
-  body.innerHTML = await ({ overview: recOverview, history: recHistory, scen: recScenarios, staff: recStaff, data: recData })[t]();
+  body.innerHTML = await ({ perf: recPerf, overview: recOverview, history: recHistory, scen: recScenarios, staff: recStaff, data: recData })[t]();
   body.scrollTop = 0;
+}
+function sparkline(pts) {
+  if (pts.length < 2) return '';
+  const W = 600, H = 96, lo = 4.3, hi = 5, x = i => i / (pts.length - 1) * W, y = g => H - (Math.max(lo, Math.min(hi, g)) - lo) / (hi - lo) * H, ty = y(FIVE_STAR);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.g).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="spark" role="img" aria-label="Guest rating over the last ${pts.length} hours"><line x1="0" x2="${W}" y1="${ty}" y2="${ty}" stroke="#f2d58f" stroke-dasharray="6 6" stroke-width="1.5" vector-effect="non-scaling-stroke"/><path d="${d}" fill="none" stroke="#7cc5c9" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+async function recPerf() {
+  const Rv = S.rev.today, tot = revTotal(Rv), frac = Math.max(.04, (S.t % 1440) / 1440), st = rateStatus(S.guest), rd = roomDaily(), occ = occRate();
+  const adr = rd.nights ? rd.rev / rd.nights : 0, revpar = rd.rev / ROOMS.length, ih = inHouse();
+  const lines = [['Rooms', Rv.rooms], ...OUTLETS.map(o => [o.name, Rv[o.key]])].sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...lines.map(l => l[1]));
+  const statusTxt = st.cls === 'five' ? `At or above the five-star standard of ${FIVE_STAR.toFixed(2)}.` : st.cls === 'risk' ? `Below the five-star standard of ${FIVE_STAR.toFixed(2)}. Fix guest issues inside their SLA to win it back.` : `Well below the five-star standard. Guests are waiting too long for help.`;
+  return `<div class="rsec"><h3>Guest rating</h3>
+    <div class="rate ${st.cls}"><div><span class="big">${S.guest.toFixed(2)}</span><span class="stars">${starStr(S.guest)}</span></div><div><b>${st.label}</b><p class="mute" style="margin:4px 0 0">${statusTxt}</p></div></div>
+    <h4>Last ${S.rateHist.length} hours · dashed line is the five-star standard</h4>${sparkline(S.rateHist)}
+    <h4>What moved it</h4>${S.rateLog.length ? `<div class="log">${S.rateLog.slice(0, 10).map(e => `<p><b>${whenTxt(e.t)}</b><span class="${e.d >= 0 ? 'ok' : 'bad'}">${e.d >= 0 ? '+' : ''}${e.d.toFixed(3)}</span> ${esc(e.reason)}</p>`).join('')}</div>` : '<p class="mute">Guest issues you fix on time raise it. Late or wrong fixes lower it. VIP guests count double.</p>'}
+    <h4>Latest reviews</h4>${S.reviews.length ? S.reviews.slice(0, 5).map(rv => `<div class="rev"><span class="stars sm">${'★'.repeat(rv.stars)}${'☆'.repeat(5 - rv.stars)}</span><p>“${esc(rv.text)}”</p><small>${esc(rv.who)} · ${whenTxt(rv.t)}</small></div>`).join('') : '<p class="mute">Reviews come in as guests check out.</p>'}</div>
+  <div class="rsec"><h3>Revenue today · ${DAYS[S.rev.day % 7]}</h3>
+    <div class="rk"><div><b>${ih.guests}</b><span>Guests in house</span></div><div><b>${ih.rooms} of ${ROOMS.length}</b><span>Rooms occupied</span></div><div><b>${money(tot)}</b><span>Revenue so far</span></div><div><b>${money(tot / frac, true)}</b><span>On pace for today</span></div><div><b>${Math.round(occ * 100)}%</b><span>Occupancy</span></div><div><b>${money(adr)}</b><span>ADR, average room rate</span></div><div><b>${money(revpar)}</b><span>RevPAR, revenue per room</span></div><div><b class="bad">${money(Rv.lost)}</b><span>Lost to issues today</span></div></div>
+    <h4>By outlet</h4>${lines.map(([n, v]) => `<div class="bar"><span>${esc(n)}</span><i><em style="width:${Math.round(v / mx * 100)}%"></em></i><b>${money(v, true)}</b></div>`).join('')}
+    <h4>Where money was lost</h4>${S.rev.losses.length ? `<div class="scroll"><table class="rt"><tbody>${S.rev.losses.slice(0, 12).map(l => `<tr><td class="nw">${whenTxt(l.t)}</td><td>${esc(l.reason)}</td><td class="r bad">−${money(l.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mute">Nothing yet. Outages in restaurants, bars, spa and events cut their sales; late fixes for guests cost service credits; rooms out of order lose their rate.</p>'}</div>
+  <div class="rsec"><h3>Past days</h3><div class="scroll"><table class="rt"><thead><tr><th>Day</th><th class="r">Revenue</th><th class="r">Occupancy</th><th class="r">ADR</th><th class="r">RevPAR</th><th class="r">Lost</th><th class="r">Rating</th></tr></thead><tbody>
+    ${S.rev.hist.map(h => `<tr><td>${DAYS[((h.day % 7) + 7) % 7]}</td><td class="r">${money(h.total)}</td><td class="r">${Math.round(h.occ * 100)}%</td><td class="r">${money(h.adr)}</td><td class="r">${money(h.revpar)}</td><td class="r">${money(h.lost)}</td><td class="r">${h.rating.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="mute small" style="padding:8px 0 0">Simulated figures for a fictional hotel. Room rates run from $1,195 for a Deluxe City View to $18,500 for the Presidential Suite.</p></div>`;
 }
 async function recOverview() {
   const all = await DB.all('tickets'), mine = all.filter(r => r.dept === DEPT.key);
@@ -1550,6 +1687,7 @@ function download(name, text, type) {
 }
 function copyText(text) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('Copied to your clipboard.'), () => toast('This browser blocked copying.')); }
 $('#recBtn').onclick = () => openRecords('overview');
+$('#rateChip').onclick = $('#revChip').onclick = $('#ghChip').onclick = () => openRecords('perf');
 $('#recClose').onclick = () => recEl.classList.remove('show');
 recEl.addEventListener('click', e => { if (e.target.id === 'rec') recEl.classList.remove('show'); });
 $('#recTabs').addEventListener('click', e => { const b = e.target.closest('[data-rt]'); if (b) { if (b.dataset.rt !== 'scen') scEditing = null; openRecords(b.dataset.rt); } });
@@ -1713,9 +1851,9 @@ function tick() {
     if (S.hour >= 12 && S.hour < 12.5 && S.eom[0].month !== monthLabel(simDate())) announceEOM(false);
     if (S.t > S.nextStaff) { S.nextStaff = S.t + rnd(45, 110); hotelStaffEvent(); }
     if (S.t > S.nextTurn) { S.nextTurn = S.t + rnd(300, 560); teamTurnover(); }
-    processLeavers(); vipTick();
+    processLeavers(); vipTick(); perfTick(T);
     responders.forEach(a => { if (a.newHire && S.t - a.joined > 240) a.newHire = false; });
-    for (const tk of S.tickets) if (!tk.breached && S.t - tk.created > SLA[tk.p]) { tk.breached = true; log(tk, `SLA of ${SLA[tk.p]} min missed. Escalated to Kevin Delacruz, ${DEPT.title}.`); if (tk.p <= 2) say(`${tk.id} breached SLA · ${tk.sc.title}`, 2); }
+    for (const tk of S.tickets) if (!tk.breached && S.t - tk.created > SLA[tk.p]) { tk.breached = true; if (tk.sc.from === 'guest' || tk.vip) rate(tk.vip ? -.04 : -.015, `Guest kept waiting: ${tk.sc.title}`); log(tk, `SLA of ${SLA[tk.p]} min missed. Escalated to Kevin Delacruz, ${DEPT.title}.`); if (tk.p <= 2) say(`${tk.id} breached SLA · ${tk.sc.title}`, 2); }
   }
   if (Math.abs(S.hour - skyT) > .08) { skyT = S.hour; applySky(S.hour); }
   // traffic
@@ -1792,7 +1930,9 @@ function tick() {
   if (uiT > .25) {
     uiT = 0; saveT += .25; if (saveT > 20) { saveT = 0; autosave(); }
     $('#time').textContent = fmtT(S.t); $('#day').textContent = DAYS[S.day % 7];
-    $('#occ').textContent = 'Occupancy ' + (88 + Math.round(4 * Math.sin(S.t / 300))) + '%';
+    $('#occ').textContent = 'Occupancy ' + Math.round(occRate() * 100) + '%';
+    { const st = rateStatus(S.guest), c = $('#rateChip'); c.className = 'chip ' + st.cls; $('#rateStars').textContent = starStr(S.guest); $('#rateVal').textContent = S.guest.toFixed(2); $('#rateLbl').textContent = st.label;
+      $('#revVal').textContent = money(revTotal(S.rev.today), true); $('#ghVal').textContent = inHouse().guests; }
     syncMarkers(false); syncVipStars();
     if (viewFloor != null) { const f = FL[viewFloor]; $('#fSub').textContent = `${staffOn(viewFloor)} staff working here · ${f.zones.filter(z => !/^IDF|Pantry/.test(z.name)).length} areas`; }
     renderOps(); dirty = false;
@@ -1807,7 +1947,7 @@ applySky(S.hour);
 (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => { if (!sign) makeSign(); });
 setTimeout(() => { if (!sign) makeSign(); }, 2500);
 flyTo(new THREE.Vector3(150, 70, -330), new THREE.Vector3(0, 100, 0), 3.2);
-spawnWorkforce(); S.staff = { ...STAFF0 }; S.eom = EOM0.map(e => ({ ...e })); drawEOM(); (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(drawEOM); setDept('it'); renderPicker(); tick();
+spawnWorkforce(); seedPerformance(); S.staff = { ...STAFF0 }; S.eom = EOM0.map(e => ({ ...e })); drawEOM(); (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(drawEOM); setDept('it'); renderPicker(); tick();
 (async () => {
   await DB.open(); await seedScenarios(); await reloadScenarios();
   const pn = await DB.get('meta', 'playerName'); if (pn) playerName = pn;
