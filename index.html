@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Halcyon · Hotel Simulation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a five-star hotel's operations floor, calm and exact, seen like a living model
+   IDEA: an architect's lit scale model of a Central Park South tower, with a working staff inside
+   PICTURE: the 54-floor tower at full screen over the park; any floor opens as a cutaway with people at work
+   COLOUR and TYPE: lacquer teal glass panels, champagne lines, pearl text; coral for P1, amber for P2; Cormorant Garamond + Jost
+   LAYOUT: full-bleed 3D scene; directory left, operations console right, controls top, ticker bottom; sheets on phones */
+:root{color-scheme:dark;--lac:#0e2a2c;--lac2:#123538;--panel:rgba(10,26,28,.86);--line:rgba(205,179,138,.28);--champ:#cdb38a;--champ2:#e7d8bd;--pearl:#f4efe6;--mute:#9fb1af;--p1:#ff7a63;--p2:#e8b75c;--p3:#7cc5c9;--p4:#9aa7b3;--ok:#7fd1a6;--bg:#070f14;--ink:var(--pearl)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 Jost,system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--champ);outline-offset:2px}
+.serif{font-family:"Cormorant Garamond",Georgia,serif}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.glass{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px}
+/* top bar */
+.top{position:fixed;top:12px;left:12px;right:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 12px;z-index:5}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.mono{width:40px;height:40px;border:1px solid var(--champ);border-radius:50%;display:grid;place-items:center;font:600 22px "Cormorant Garamond",serif;color:var(--champ);flex:none}
+.brand b{display:block;font:600 22px/1 "Cormorant Garamond",serif;letter-spacing:.02em}
+.brand span{font-size:12.5px;color:var(--mute)}
+.clock{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.clock b{font:500 26px/1 "Cormorant Garamond",serif;color:var(--champ2);font-variant-numeric:tabular-nums}
+.clock span{font-size:13px;color:var(--mute)}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{background:none;border:0;padding:0 12px;min-height:38px;min-width:44px;color:var(--mute);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--champ);color:#1b1a16;font-weight:500}
+.btn{background:none;border:1px solid var(--line);border-radius:999px;min-height:40px;padding:0 16px;white-space:nowrap}
+.btn:hover{border-color:var(--champ)}
+.btn.gold{background:var(--champ);color:#1b1a16;border-color:var(--champ);font-weight:500}
+.btn.on{border-color:var(--ok);color:var(--ok)}
+.btn.manual{border-color:var(--p2);color:var(--p2)}
+/* side panels */
+.side{position:fixed;top:var(--top,84px);bottom:58px;z-index:4;display:flex;flex-direction:column;overflow:hidden}
+#dir{left:12px;width:248px}
+#ops{right:12px;width:380px}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
+.ph h2{margin:0;font:600 20px/1.1 "Cormorant Garamond",serif}
+.scrolly{overflow-y:auto;flex:1;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+details{border-bottom:1px solid rgba(205,179,138,.12)}
+summary{list-style:none;cursor:pointer;padding:10px 14px;font-size:13px;color:var(--champ);display:flex;justify-content:space-between}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--mute)}
+details[open] summary::after{content:"–"}
+.fl{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:7px 14px;text-align:left;min-height:40px;border-left:2px solid transparent}
+.fl:hover{background:rgba(205,179,138,.08)}
+.fl.cur{border-left-color:var(--champ);background:rgba(205,179,138,.12)}
+.fl .n{font:600 18px/1 "Cormorant Garamond",serif;color:var(--champ2);width:30px;flex:none;text-align:right}
+.fl .t{font-size:13px;line-height:1.25;flex:1}
+.fl .t small{display:block;color:var(--mute);font-size:12px}
+.badge{min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center;font-size:12px;font-weight:600;background:var(--p2);color:#1b1a16;padding:0 6px}
+.badge.p1{background:var(--p1)}
+.badge.lo{background:var(--p3)}
+/* ops */
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.kpi{background:rgba(10,26,28,.95);padding:9px 12px}
+.kpi b{display:block;font:500 22px/1.1 "Cormorant Garamond",serif;color:var(--champ2);font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--mute)}
+.row2{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.row2 label{font-size:13px;color:var(--mute)}
+.row2 select{background:var(--lac2);border:1px solid var(--line);border-radius:8px;padding:0 8px;min-height:36px}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;border:0;min-height:42px;color:var(--mute);border-bottom:2px solid transparent;font-size:14px}
+.tabs button[aria-selected=true]{color:var(--pearl);border-bottom-color:var(--champ)}
+.tk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid rgba(205,179,138,.12);padding:10px 14px;align-items:start}
+.tk:hover{background:rgba(205,179,138,.07)}
+.tk .tt{font-size:14px;line-height:1.3}
+.tk .tm{grid-column:2/4;font-size:12px;color:var(--mute);display:flex;gap:8px;flex-wrap:wrap}
+.tk .age{font-size:12px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tk.breach .age{color:var(--p1)}
+.pri{font-size:11px;font-weight:600;border-radius:5px;padding:2px 6px;color:#1b1a16;white-space:nowrap}
+.pri.p1{background:var(--p1)}.pri.p2{background:var(--p2)}.pri.p3{background:var(--p3)}.pri.p4{background:var(--p4)}
+.st{font-size:12px;white-space:nowrap}
+.st.wait{color:var(--p2)}.st.go{color:var(--p3)}.st.done{color:var(--ok)}
+.empty{padding:28px 18px;color:var(--mute);text-align:center;font-size:14px}
+.det{padding:12px 14px 18px}
+.back{background:none;border:0;color:var(--champ);padding:0;min-height:36px}
+.det h3{font:600 23px/1.15 "Cormorant Garamond",serif;margin:6px 0 4px;text-wrap:balance}
+.meta{font-size:12.5px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:12px}
+.pipe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:10px 0 14px}
+.pipe div{font-size:11px;line-height:1.2;text-align:center;padding:6px 2px;border-radius:7px;border:1px solid var(--line);color:var(--mute)}
+.pipe div.done{background:rgba(205,179,138,.16);color:var(--champ2);border-color:transparent}
+.pipe div.now{background:var(--champ);color:#1b1a16;border-color:var(--champ)}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.card h4{margin:0 0 6px;font-size:12.5px;font-weight:500;color:var(--champ)}
+.bubble{background:var(--lac2);border-radius:12px 12px 12px 4px;padding:9px 12px;font-size:14px}
+.card ol{margin:6px 0 0;padding-left:20px;font-size:13.5px}
+.card ol li{margin-bottom:3px}
+.opt{display:block;width:100%;text-align:left;background:var(--lac2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;min-height:44px;font-size:14px}
+.opt:hover{border-color:var(--champ)}
+.opt[disabled]{opacity:.45;text-decoration:line-through;cursor:not-allowed}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.log{font-size:12.5px;border-left:1px solid var(--line);padding-left:12px;margin-top:6px}
+.log p{margin:0 0 6px;color:var(--mute)}
+.log p b{color:var(--pearl);font-weight:500;font-variant-numeric:tabular-nums;margin-right:6px}
+.team{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 14px;border-bottom:1px solid rgba(205,179,138,.12);align-items:center}
+.team b{font-weight:500}
+.team small{color:var(--mute);font-size:12px;grid-column:1}
+.team .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--ok)}
+.team .dot.busy{background:var(--p2)}
+/* floor title and ticker */
+#ftitle{position:fixed;left:50%;transform:translateX(-50%);top:var(--top,84px);z-index:4;display:none;align-items:center;gap:6px;padding:6px;max-width:calc(100vw - 680px)}
+#ftitle.show{display:flex}
+#ftitle .nm{padding:0 10px;text-align:center;min-width:0}
+#ftitle .nm b{display:block;font:600 21px/1.1 "Cormorant Garamond",serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ftitle .nm span{font-size:12px;color:var(--mute);white-space:nowrap}
+.ib{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:none;flex:none;font-size:18px;line-height:1}
+#ticker{position:fixed;left:272px;right:404px;bottom:12px;z-index:4;padding:9px 14px;font-size:13.5px;display:flex;gap:10px;align-items:center;min-height:42px;overflow:hidden}
+#ticker b{color:var(--champ);font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+#ticker span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tip{position:fixed;z-index:6;display:none;padding:10px 12px;max-width:260px;font-size:13px;pointer-events:none}
+#tip b{display:block;font:600 17px/1.2 "Cormorant Garamond",serif}
+#tip span{color:var(--mute)}
+#toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:8;padding:10px 16px;font-size:14px;display:none;max-width:90vw}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(3,8,10,.6);z-index:10;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.show{display:flex}
+.modal .box{width:min(860px,100%);max-height:min(760px,92vh);display:flex;flex-direction:column}
+.mtools{display:flex;gap:8px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
+.mtools input,.mtools select{background:var(--lac2);border:1px solid var(--line);border-radius:8px;padding:0 10px;min-height:40px;font-size:16px}
+.mtools input[type=search]{flex:1 1 220px}
+.mtools input#room{width:120px}
+.sc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:10px 14px;border-bottom:1px solid rgba(205,179,138,.12);align-items:center}
+.sc .tt{font-size:14.5px}
+.sc small{grid-column:2;color:var(--mute);font-size:12.5px}
+.sc .btn{grid-row:1/3;grid-column:3;min-height:38px}
+.intro{position:fixed;inset:0;z-index:12;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(3,8,10,.35)}
+.intro .box{max-width:820px;padding:26px 26px 22px;max-height:92vh;overflow-y:auto}
+.intro.hide{display:none}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:12px}
+.dcard{text-align:left;background:rgba(18,53,56,.6);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-height:44px}
+.dcard:hover,.dcard.cur{border-color:var(--champ);background:rgba(205,179,138,.12)}
+.dcard b{font:600 21px/1.1 "Cormorant Garamond",serif}
+.dcard span{font-size:13px;color:var(--champ)}
+.dcard small{font-size:12.5px;color:#d9d3c7;margin:0}
+.dcard small.m{color:var(--mute);margin-top:4px}
+.ppl{padding:12px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute)}
+.ppl b{font:500 24px "Cormorant Garamond",serif;color:var(--champ2);margin-right:6px}
+.ppl span{display:block}
+.tagn,.tagl{font-style:normal;font-size:11px;border-radius:5px;padding:1px 6px;margin-left:4px}
+.tagn{background:var(--ok);color:#10201f}.tagl{background:var(--p2);color:#1b1a16}
+.intro h1{font:600 40px/1.05 "Cormorant Garamond",serif;margin:0 0 6px}
+.intro p{margin:0 0 10px;color:#d9d3c7}
+.intro ul{margin:0 0 16px;padding-left:18px;color:#d9d3c7;font-size:14.5px}
+.intro small{display:block;color:var(--mute);font-size:12.5px;margin-top:12px}
+.mobnav{display:none}
+@media (max-width:1320px){#occ,.brand span{display:none}}
+@media (max-width:1100px){#ops{width:340px}#ticker{right:364px}#ftitle{max-width:calc(100vw - 640px)}}
+@media (max-width:900px){
+  .top{top:8px;left:8px;right:8px;gap:8px;padding:6px 10px}
+  .brand span{display:none}
+  .clock b{font-size:22px}
+  .side{top:auto;bottom:66px;left:8px!important;right:8px!important;width:auto!important;max-height:58vh;display:none}
+  .side.open{display:flex}
+  #ticker{left:8px;right:8px;bottom:66px}
+  body.sheet #ticker{display:none}
+  #ftitle{top:auto;bottom:118px;max-width:calc(100vw - 16px)}
+  body.sheet #ftitle{display:none}
+  .mobnav{display:flex;position:fixed;left:8px;right:8px;bottom:8px;z-index:6;gap:6px;padding:6px}
+  .mobnav button{flex:1;min-height:44px;border-radius:10px;border:0;background:none;color:var(--mute)}
+  .mobnav button[aria-pressed=true]{background:rgba(205,179,138,.18);color:var(--pearl)}
+}
+.ds{display:none}
+.vip{padding:12px 14px;border-bottom:1px solid rgba(205,179,138,.12)}
+.vh{display:flex;gap:8px;align-items:center}
+.vh b{font:600 19px/1.15 "Cormorant Garamond",serif}
+.vl{font-size:11px;font-weight:600;border-radius:5px;padding:2px 7px;color:#1b1a16;white-space:nowrap}
+.vip small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.vm{font-size:12.5px;margin-top:4px;color:#d9d3c7}
+.vip ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:#d9d3c7}
+.vchip{font-size:10.5px;font-weight:600;background:#f2d58f;color:#1b1a16;border-radius:4px;padding:1px 5px;margin-right:6px;vertical-align:1px}
+.vstar{color:#f2d58f}
+@media (max-width:600px){.dl{display:none}.ds{display:inline}.top .btn{padding:0 12px}.seg button{padding:0 8px}.intro h1{font-size:32px}.pipe div{font-size:10px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="3D view of The Halcyon hotel"></canvas>
+
+<header class="top glass">
+  <div class="brand"><div class="mono">H</div><div><b>The Halcyon</b><span>Central Park South · New York · 244 rooms · 54 floors</span></div></div>
+  <div class="clock"><span id="day">Mon</span><b id="time">16:30</b><span id="occ">Occupancy 92%</span></div>
+  <div class="seg" id="speed" role="group" aria-label="Simulation speed">
+    <button data-s="0" aria-pressed="false" aria-label="Pause">❚❚</button>
+    <button data-s="1" aria-pressed="true">1×</button>
+    <button data-s="4" aria-pressed="false">4×</button>
+    <button data-s="12" aria-pressed="false">12×</button>
+  </div>
+  <button class="btn on" id="mode" aria-pressed="true">Automation on</button>
+  <button class="btn" id="deptBtn" title="Change department">Information Technology ▾</button>
+  <button class="btn gold" id="libBtn">Trigger scenario</button>
+</header>
+
+<aside class="side glass" id="dir" aria-label="Floor directory">
+  <div class="ph"><h2>Floors</h2><span style="display:flex;gap:6px"><button class="btn" id="entBtn" style="min-height:34px;padding:0 12px">Entrance</button><button class="btn" id="towerBtn" style="min-height:34px;padding:0 12px">Tower</button></span></div>
+  <div class="scrolly" id="dirList"></div>
+</aside>
+
+<aside class="side glass" id="ops" aria-label="IT operations console">
+  <div class="ph"><h2 id="opsTitle">IT Operations</h2><span id="chan" style="font-size:12px;color:var(--mute)">InTell · Playbook · Switchboard</span></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="row2">
+    <label for="load">Incident load</label>
+    <select id="load"><option>Calm</option><option selected>Normal</option><option>Busy</option><option>Storm</option></select>
+    <label style="margin-left:auto;display:flex;align-items:center;gap:6px"><input type="checkbox" id="autoGen" checked style="width:18px;height:18px"> Random incidents</label>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="queue">Live queue</button>
+    <button role="tab" aria-selected="false" data-tab="done">Resolved</button>
+    <button role="tab" aria-selected="false" data-tab="team">Team</button>
+    <button role="tab" aria-selected="false" data-tab="vip">VIPs</button>
+  </div>
+  <div class="scrolly" id="opsBody"></div>
+</aside>
+
+<div id="ftitle" class="glass">
+  <button class="ib" id="fDown" aria-label="Floor below">‹</button>
+  <div class="nm"><b id="fName">Floor</b><span id="fSub"></span></div>
+  <button class="ib" id="fUp" aria-label="Floor above">›</button>
+  <button class="btn" id="fTower" style="min-height:40px">Tower</button>
+</div>
+
+<div id="ticker" class="glass" aria-live="polite"><b id="tkTime">16:30</b><span id="tkText">The Halcyon is open. Evening check-in rush is starting.</span></div>
+<div id="tip" class="glass"></div>
+<div id="toast" class="glass" role="status"></div>
+
+<div class="modal" id="lib" role="dialog" aria-modal="true" aria-labelledby="libH">
+  <div class="box glass">
+    <div class="ph"><h2 id="libH">IT scenario library</h2><button class="ib" id="libClose" aria-label="Close">×</button></div>
+    <div class="mtools">
+      <input type="search" id="q" placeholder="Search scenarios, systems, departments" aria-label="Search scenarios">
+      <select id="cat" aria-label="Category"><option value="">All categories</option></select>
+      <input id="room" inputmode="numeric" placeholder="Room no." aria-label="Target room number (optional)">
+      <button class="btn gold" id="randBtn">Trigger random</button>
+    </div>
+    <div class="scrolly" id="scList"></div>
+  </div>
+</div>
+
+<div class="intro" id="intro">
+  <div class="box glass">
+    <h1>The Halcyon</h1>
+    <p>A 54-floor luxury hotel on Central Park South: 244 rooms, master and presidential suites, and every department in its own office. Choose where you want to work. You play Kevin Delacruz as the head of that department, with your own team, office and day-to-day situations. People come and go: staff get hired, resign and get let go as the days run.</p>
+    <div class="dgrid" id="dgrid"></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px"><button class="btn" id="introSkip">Look around the tower first</button><small style="margin:0">Fictional hotel. All guests, staff and incidents are simulated. Switching departments starts a fresh shift.</small></div>
+  </div>
+</div>
+
+<nav class="mobnav glass" aria-label="Panels">
+  <button data-p="dir" aria-pressed="false">Floors</button>
+  <button data-p="none" aria-pressed="true">Hotel</button>
+  <button data-p="ops" aria-pressed="false">Ops <span id="mobCount"></span></button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="scenarios.js"></script>
+<script src="depts.js"></script>
+<script src="sim.js"></script>
+</body>
+</html>
