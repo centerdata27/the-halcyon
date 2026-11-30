@@ -67,6 +67,14 @@ Each department has its own team, office, operations console and scenario librar
 
 ![VIPs tab and a presidential suite](docs/vips-presidential-suite.jpg)
 
+**A real database behind the game**
+- **Saves itself.** Your shift is saved every 20 seconds and whenever you leave, with a save for each department. Next time you open the game, press **Continue** and you're back at the same hotel time, with the same team, open tickets, VIPs and Employees of the Month wall.
+- **Ticket history.** Every resolved ticket is stored: what it was, where, priority, VIP guest, minutes to fix, whether the SLA was met, who fixed it and whether it was fixed right the first time. Filter by department or shift and export it as CSV.
+- **Records.** Your stats for the current shift, your record in each department across all shifts, the most common problems and a score.
+- **Scenario editor.** Add your own scenarios, edit the built-in ones, or turn any of them off, all without touching code. Custom scenarios happen in the hotel like any other.
+- **Staff log and backups.** Every hire and departure is logged. Download or restore a full backup of the database as JSON.
+- **Cloud leaderboard (optional).** Connect a free Supabase project and every resolved ticket is also added to a shared Postgres database with a public leaderboard.
+
 ![Aurelia Restaurant on floor 36 overlooking Central Park](docs/restaurant-floor-36.jpg)
 
 ## Run it locally
@@ -80,6 +88,17 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
+## Cloud database setup (optional)
+
+The game works fully offline with the local database. To add the shared ticket history and leaderboard:
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open the project's **SQL editor**, paste in [`supabase/schema.sql`](supabase/schema.sql) and run it. It creates the `tickets` table, the `leaderboard` view and row-level security rules that let players add tickets and read the board, but never edit or delete anything.
+3. In **Project settings → API**, copy the **Project URL** and the **anon public** key into [`config.js`](config.js).
+4. Push the change. Open **Records → Overview** in the game to see the leaderboard, and set your name under **Records → Data**.
+
+The anon key is designed to be public; the rules in `schema.sql` decide what it can do.
+
 ## How it's built
 
 - **three.js r147** (from a CDN) for the 3D scene; plain JavaScript, HTML and CSS otherwise
@@ -87,6 +106,19 @@ python3 -m http.server 8000
 - `sim.js`: the building, city, interiors, people, routing, tickets, staffing and VIP systems
 - `scenarios.js`: the IT scenario library
 - `depts.js`: the other departments, their teams and scenario libraries
+- `db.js`: the local database (IndexedDB), with stores for saves, tickets, scenarios, staff events and settings
+- `cloud.js` and `config.js`: the optional Supabase connection
+- `supabase/schema.sql`: the cloud database tables, leaderboard view and security rules
+
+**Local database stores**
+
+| Store | What it holds |
+|---|---|
+| `saves` | One record per shift: department, hotel time, stats, team roster, VIPs, open tickets, settings |
+| `tickets` | Every resolved ticket, indexed by department and shift |
+| `scenarios` | All scenarios, built-in and custom, with on/off and edit state |
+| `people` | Every hire, resignation, firing and Employee of the Month |
+| `meta` | Player name, last save, scenario library version |
 
 Scenarios are one line each, so adding new ones is easy:
 

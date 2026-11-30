@@ -9,13 +9,16 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 /* ================= SCENARIOS ================= */
-const parseSC = list => list.map((line, i) => {
-  const f = line.split('|');
-  return { id: i, cat: f[0], title: f[1], from: f[2], loc: f[3], p: +f[4], min: +f[5], sys: f[6], report: f[7],
-    fix: f[8], steps: f[9].split(';'), hours: f[10] || '', resp: f[11] || 'T', cascade: f[12] ? f[12].split(';').filter(Boolean) : [], effect: f[13] || '' };
-});
+const DB = window.HalcyonDB, Cloud = window.HalcyonCloud;
+const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const DEPTS = window.HALCYON_DEPTS;
-const listFor = d => d.key === 'it' ? window.HALCYON_SCENARIOS : window.HALCYON_DEPT_SC[d.key];
+const rawFor = d => d.key === 'it' ? window.HALCYON_SCENARIOS : window.HALCYON_DEPT_SC[d.key];
+const parseLine = (line, dept) => { const f = line.split('|');
+  return { key: dept + ':' + slug(f[1]), dept, cat: f[0], title: f[1], from: f[2], loc: f[3], p: +f[4], min: +f[5], sys: f[6], report: f[7],
+    fix: f[8], steps: f[9].split(';'), hours: f[10] || '', resp: f[11] || 'T', cascade: f[12] ? f[12].split(';').filter(Boolean) : [], effect: f[13] || '', enabled: true, custom: false }; };
+let SCEN = DEPTS.flatMap(d => rawFor(d).map(l => parseLine(l, d.key)));
+const listFor = d => SCEN.filter(s => s.dept === d.key && s.enabled !== false);
+const parseSC = list => list.map((sc, i) => ({ ...sc, id: i }));
 let DEPT = DEPTS[0], SC = parseSC(listFor(DEPT)), CATS = [...new Set(SC.map(s => s.cat))];
 /* ================= BUILDING ================= */
 const FH = 4, W = 44, D = 26, TOP = 54 * FH;
@@ -1011,7 +1014,7 @@ const STAFF0 = { 'Front Office': 46, Housekeeping: 92, 'F&B': 118, 'In-Room Dini
 const JOBS = { 'Front Office': ['front desk agent', 'concierge', 'bell attendant', 'doorman'], Housekeeping: ['room attendant', 'houseperson', 'laundry attendant'], 'F&B': ['server', 'line cook', 'bartender', 'dishwasher', 'host'],
   'In-Room Dining': ['in-room dining server'], Engineering: ['engineer', 'HVAC technician', 'painter'], Security: ['security officer'], Finance: ['accountant', 'night auditor'], Sales: ['sales manager'], Marketing: ['marketing coordinator'],
   Executive: ['executive assistant'], Spa: ['massage therapist', 'spa attendant'], Events: ['banquet server', 'banquet captain'] };
-function peopleLog(txt, quiet) { S.people.unshift({ t: S.t, txt }); S.people.length = Math.min(S.people.length, 30); if (!quiet) say('People: ' + txt, 0); }
+function peopleLog(txt, quiet) { S.people.unshift({ t: S.t, txt }); DB.put('people', { uid: DB.uid(), saveId: S.saveId, dept: DEPT.key, t: S.t, txt }); S.people.length = Math.min(S.people.length, 30); if (!quiet) say('People: ' + txt, 0); }
 function hotelStaffEvent() {
   const depts = Object.keys(JOBS).filter(d => d !== DEPT.uniform);
   const d = pick(depts), job = pick(JOBS[d]), who = newName(), r = Math.random();
@@ -1103,7 +1106,7 @@ function spawnWorkforce() {
 }
 const staffOn = n => workers.filter(w => !w.riding && w.floor === n).length + responders.filter(a => !a.riding && a.floor === n).length;
 
-function setDept(key) {
+function setDept(key, opts = {}) {
   DEPT = DEPTS.find(d => d.key === key) || DEPTS[0];
   [...responders].forEach(removeAgent);
   const me = { name: 'Kevin Delacruz', role: DEPT.title, short: DEPT.title, dept: DEPT.uniform, player: true, color: 0x2a2d33, rank: 3, pool: 'TEAM', home: DEPT.player };
@@ -1116,7 +1119,7 @@ function setDept(key) {
   $('#opsTitle').textContent = DEPT.short + ' Operations'; $('#deptBtn').innerHTML = `<span class="dl">${esc(DEPT.name)}</span><span class="ds">${esc(DEPT.short)}</span> ▾`;
   $('#opsBody')._h = ''; $('#opsBody').dataset.v = '';
   syncMarkers(true);
-  const seed = shuffle(SC.filter(s => s.p >= 2 && hourIn(s.hours, S.hour))).slice(0, 3); seed.forEach(sc => createTicket(sc, null, true));
+  if (!opts.noSeed) shuffle(SC.filter(s => s.p >= 2 && hourIn(s.hours, S.hour))).slice(0, 3).forEach(sc => createTicket(sc, null, true));
   say(`You're now ${DEPT.title}. ${DEPT.team.length} people on your team.`, 0);
   if (viewFloor != null) buildInterior(viewFloor);
   renderDir(); renderOps();
@@ -1124,10 +1127,10 @@ function setDept(key) {
 
 /* ---------- tickets ---------- */
 const hourIn = (hours, h) => !hours || hours.split(',').some(r => { const [a, b] = r.split('-').map(Number); return a <= b ? h >= a && h < b : h >= a || h < b; });
-function resolveLoc(sc, roomNo) {
-  const L = sc.loc; let z;
+function resolveLoc(sc, roomNo, zoneOv) {
+  const L = sc.loc; let z = zoneOv || null;
   const roomish = ['room', 'suite', 'pres', 'anyroom'].includes(L);
-  if (roomNo && roomish) z = ROOMS.find(r => r.room === roomNo);
+  if (!z && roomNo && roomish) z = ROOMS.find(r => r.room === roomNo);
   if (!z) {
     if (L === 'anyroom') z = pick(ROOMS);
     else if (L === 'room' || L === 'suite' || L === 'pres') z = pick(ROOMS.filter(r => r.kind === L));
@@ -1144,8 +1147,8 @@ const fmtT = m => { const h = Math.floor(m / 60) % 24, mm = Math.floor(m % 60); 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 function log(tk, txt) { tk.log.push({ t: S.t, txt }); markDirty(tk); }
 function at(dt, fn) { S.pend.push({ t: S.t + dt, fn }); }
-function createTicket(sc, roomNo, quiet) {
-  const loc = resolveLoc(sc, roomNo); if (!loc) return null;
+function createTicket(sc, roomNo, quiet, zoneOv) {
+  const loc = resolveLoc(sc, roomNo, zoneOv); if (!loc) return null;
   const ch = sc.from === 'guest' ? 'InTell' : sc.from === 'monitor' ? 'Switchboard' : 'Playbook';
   const others = shuffle(SC.filter(o => o.fix !== sc.fix && o.cat === sc.cat)).slice(0, 2).map(o => o.fix);
   while (others.length < 2) others.push(pick(SC.filter(o => o.fix !== sc.fix)).fix);
@@ -1210,7 +1213,7 @@ function finish(tk, a, ok) {
     if (tk.sc.from === 'guest') S.guest = Math.min(5, Math.max(3, S.guest + (inSla ? .012 : -.035)));
     log(tk, `Resolved by ${a.name} in ${Math.round(mins)} min${inSla ? '' : ' (SLA missed)'}${tk.ch === 'InTell' ? '. InTell let the guest know.' : ''}`);
     S.tickets = S.tickets.filter(t => t !== tk); S.resolved.unshift(tk); S.resolved.length = Math.min(S.resolved.length, 60);
-    applyEffect(tk.sc.effect);
+    applyEffect(tk.sc.effect); recordTicket(tk, a, mins, inSla);
     say(`${tk.id} resolved · ${tk.sc.title}`, 0);
   } else {
     tk.tried.push(tk.choice); log(tk, `“${tk.choice}” didn't fix it. Symptoms persist.`);
@@ -1341,7 +1344,7 @@ const LOCN = sc => ({ anyroom: 'Any guest room', room: 'Deluxe room', suite: 'Ma
 function renderLib() {
   const q = $('#q').value.trim().toLowerCase(), c = catSel.value;
   const list = SC.filter(s => (!c || s.cat === c) && (!q || (s.title + s.sys + s.cat + s.from + s.loc + s.report).toLowerCase().includes(q)));
-  $('#scList').innerHTML = list.length ? list.map(s => `<div class="sc"><span class="pri ${pClass(s.p)}">P${s.p}</span><span class="tt">${esc(s.title)}</span><button class="btn" data-sc="${s.id}">Trigger</button><small>${esc(s.cat)} · ${esc(LOCN(s))} · ${s.from === 'guest' ? 'InTell' : s.from === 'monitor' ? 'Switchboard' : 'Playbook'} · ${esc(s.sys)}</small></div>`).join('')
+  $('#scList').innerHTML = list.length ? list.map(s => `<div class="sc"><span class="pri ${pClass(s.p)}">P${s.p}</span><span class="tt">${esc(s.title)}${s.custom ? ' <span class="tagn">Custom</span>' : ''}</span><button class="btn" data-sc="${s.id}">Trigger</button><small>${esc(s.cat)} · ${esc(LOCN(s))} · ${s.from === 'guest' ? 'InTell' : s.from === 'monitor' ? 'Switchboard' : 'Playbook'} · ${esc(s.sys)}</small></div>`).join('')
     : `<div class="empty">No scenarios match.</div>`;
   $('#libH').textContent = `${DEPT.short} scenarios · ${list.length} of ${SC.length}`;
 }
@@ -1361,25 +1364,246 @@ document.querySelector('.mobnav').addEventListener('click', e => {
   document.body.classList.toggle('sheet', p !== 'none');
   document.querySelectorAll('.mobnav button').forEach(x => x.setAttribute('aria-pressed', x === b));
 });
-let started = false;
-function renderPicker() {
-  $('#dgrid').innerHTML = DEPTS.map(d => { const z = zoneByName(d.office)[0];
-    return `<button class="dcard${started && DEPT.key === d.key ? ' cur' : ''}" data-dept="${d.key}"><b>${esc(d.name)}</b><span>You: ${esc(d.title)}</span><small>${esc(d.blurb)}</small><small class="m">Team of ${d.team.length + 1} · ${listFor(d).length} scenarios · ${esc(d.office)}, ${z.floor === 1 ? 'lobby' : 'floor ' + fLabel(z.floor)}</small></button>`; }).join('');
+/* ================= SAVES (local database) ================= */
+let started = false, SLOTS = {}, LASTSAVE = null, playerName = 'Kevin Delacruz', saveT = 0, lastSaved = 0;
+const SEED_VERSION = 1;
+async function seedScenarios() {
+  const have = await DB.all('scenarios'), v = await DB.get('meta', 'seedVersion');
+  if (v === SEED_VERSION && have.length) return;
+  const ex = new Map(have.map(r => [r.key, r]));
+  const out = DEPTS.flatMap(d => rawFor(d).map(l => parseLine(l, d.key))).map(r => { const e = ex.get(r.key); return !e ? r : e.edited ? e : { ...r, enabled: e.enabled !== false }; });
+  await DB.bulkPut('scenarios', out); await DB.put('meta', SEED_VERSION, 'seedVersion');
 }
-$('#dgrid').addEventListener('click', e => {
-  const b = e.target.closest('[data-dept]'); if (!b) return;
-  if (!started || DEPT.key !== b.dataset.dept) setDept(b.dataset.dept);
-  started = true; $('#intro').classList.add('hide'); enterFloor(zoneByName(DEPT.office)[0].floor);
-});
-$('#introSkip').onclick = () => { started = true; $('#intro').classList.add('hide'); };
+async function reloadScenarios() {
+  const recs = await DB.all('scenarios'); if (recs.length) SCEN = recs;
+  SC = parseSC(listFor(DEPT)); CATS = [...new Set(SC.map(x => x.cat))];
+  catSel.innerHTML = '<option value="">All categories</option>' + CATS.map(c => `<option>${esc(c)}</option>`).join('');
+}
+async function loadSlots() {
+  const saves = await DB.all('saves'); SLOTS = {};
+  for (const sv of saves) if (!SLOTS[sv.dept] || SLOTS[sv.dept].savedAt < sv.savedAt) SLOTS[sv.dept] = sv;
+  const l = await DB.get('meta', 'last'); LASTSAVE = l && SLOTS[l.dept] && SLOTS[l.dept].id === l.id ? SLOTS[l.dept] : null;
+}
+function snapshot() {
+  return { id: S.saveId, dept: DEPT.key, t: S.t, guest: S.guest, stat: { ...S.stat }, staff: { ...S.staff }, hires: S.hires, leavers: S.leavers,
+    eom: S.eom.map(e => ({ ...e })), people: S.people.slice(0, 30), seq: S.seq, nextStaff: S.nextStaff, nextTurn: S.nextTurn, nextVip,
+    speed: S.speed || lastSpeed, auto: S.auto, load: S.load, autoGen: S.autoGen,
+    team: responders.filter(a => !a.player && !a.leaving).map(a => ({ spec: a.spec, name: a.name, newHire: !!a.newHire, joined: a.joined || 0 })),
+    vips: VIPS.map(v => ({ ...v })),
+    open: S.tickets.map(t => ({ key: t.sc.key, zone: t.loc.zone.name, floor: t.loc.floor, room: t.loc.zone.room || null, created: t.created })),
+    savedAt: Date.now(), version: 1 };
+}
+async function autosave() {
+  if (!started || !S.saveId) return;
+  const sv = snapshot();
+  await DB.put('saves', sv); await DB.put('meta', { id: sv.id, dept: sv.dept }, 'last');
+  SLOTS[sv.dept] = sv; LASTSAVE = sv; lastSaved = Date.now();
+  $('#saveState').textContent = 'Saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave(); });
+addEventListener('pagehide', () => { autosave(); });
+function syncControls() {
+  const b = $('#mode'); b.textContent = S.auto ? 'Automation on' : 'Manual: you fix it'; b.className = 'btn ' + (S.auto ? 'on' : 'manual'); b.setAttribute('aria-pressed', S.auto);
+  $('#load').value = S.load; $('#autoGen').checked = S.autoGen;
+}
+function restoreGame(sv) {
+  setDept(sv.dept, { noSeed: true });
+  Object.assign(S, { t: sv.t, guest: sv.guest, stat: { ...sv.stat }, staff: { ...sv.staff }, hires: sv.hires || 0, leavers: sv.leavers || 0, eom: sv.eom || S.eom, people: sv.people || [],
+    nextStaff: sv.nextStaff, nextTurn: sv.nextTurn, auto: sv.auto !== false, load: sv.load || 'Normal', autoGen: sv.autoGen !== false, seq: sv.seq || S.seq, saveId: sv.id });
+  S.hour = (S.t / 60) % 24; S.day = Math.floor(S.t / 1440); skyT = -1;
+  responders.filter(a => !a.player).forEach(removeAgent);
+  (sv.team || []).forEach(m => { const b = mkMember({ ...m.spec, name: m.name }); if (m.newHire) { b.newHire = true; b.joined = m.joined; } responders.push(b); });
+  VIPS.length = 0; (sv.vips || []).forEach(v => { if (v.status === 'Arriving now') { v.status = 'Arriving'; v.eta = S.t + 1; } VIPS.push(v); });
+  nextVip = sv.nextVip || S.t + 400; dirtyVip = true;
+  (sv.open || []).forEach(o => { const sc = SC.find(x => x.key === o.key); if (!sc) return; const z = ZONES.find(q => q.name === o.zone && q.floor === o.floor); const tk = createTicket(sc, o.room, true, z); if (tk) tk.created = o.created; });
+  drawEOM(); syncControls(); setSpeed(sv.speed || 1);
+  say(`Welcome back, ${DEPT.title}. Your shift picked up where you left off.`, 0);
+  if (viewFloor != null) buildInterior(viewFloor);
+  renderDir(); renderOps();
+}
+function newShift(key) { setDept(key); S.saveId = key + '-' + DB.uid(); S.people = []; S.hires = 0; S.leavers = 0; }
+async function pickDept(key, fresh) {
+  const office = () => zoneByName(DEPT.office)[0].floor;
+  if (started && DEPT.key === key && !fresh) { $('#intro').classList.add('hide'); enterFloor(office()); return; }
+  if (started && S.saveId) await autosave();
+  let restored = false;
+  if (SLOTS[key] && !fresh) { const sv = await DB.get('saves', SLOTS[key].id); if (sv) { restoreGame(sv); restored = true; } }
+  if (!restored) newShift(key);
+  started = true; following = null; $('#intro').classList.add('hide'); enterFloor(office());
+  autosave();
+}
+const slotLine = sv => `${DAYS[Math.floor(sv.t / 1440) % 7]} ${fmtT(sv.t)} · ${sv.stat.resolved} resolved · saved ${new Date(sv.savedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+function renderPicker() {
+  $('#contWrap').innerHTML = LASTSAVE && !started ? `<button class="btn gold cont" id="contBtn">Continue as ${esc(DEPTS.find(d => d.key === LASTSAVE.dept).title)} · ${esc(slotLine(LASTSAVE))}</button>` : '';
+  $('#dgrid').innerHTML = DEPTS.map(d => { const z = zoneByName(d.office)[0], sv = SLOTS[d.key];
+    return `<div class="dcard${started && DEPT.key === d.key ? ' cur' : ''}"><button class="dmain" data-dept="${d.key}"><b>${esc(d.name)}</b><span>You: ${esc(d.title)}</span><small>${esc(d.blurb)}</small><small class="m">Team of ${d.team.length + 1} · ${listFor(d).length} scenarios · ${esc(d.office)}, ${z.floor === 1 ? 'lobby' : 'floor ' + fLabel(z.floor)}</small>${sv ? `<small class="sv">Saved shift: ${esc(slotLine(sv))}</small>` : ''}</button>${sv ? `<button class="dnew" data-dept="${d.key}" data-new="1">Start a new shift</button>` : ''}</div>`; }).join('');
+}
+$('#dgrid').addEventListener('click', e => { const b = e.target.closest('[data-dept]'); if (b) pickDept(b.dataset.dept, !!b.dataset.new); });
+$('#contWrap').addEventListener('click', e => { if (e.target.closest('#contBtn') && LASTSAVE) pickDept(LASTSAVE.dept, false); });
+$('#introSkip').onclick = () => { started = true; if (!S.saveId) S.saveId = DEPT.key + '-' + DB.uid(); $('#intro').classList.add('hide'); autosave(); };
 $('#deptBtn').onclick = () => { renderPicker(); $('#intro').classList.remove('hide'); };
+function recordTicket(tk, a, mins, inSla) {
+  const rec = { uid: (S.saveId || 'unsaved') + ':' + tk.id, saveId: S.saveId, dept: DEPT.key, id: tk.id, key: tk.sc.key, title: tk.sc.title, cat: tk.sc.cat, sys: tk.sc.sys, p: tk.p,
+    vip: tk.vip ? tk.vip.name : null, loc: tk.loc.label, ch: tk.ch, created: tk.created, resolvedAt: S.t, mins: Math.round(mins), inSla, tech: a.name,
+    auto: !!tk.auto, firstTime: !tk.tried.length, tried: tk.tried.length, at: Date.now() };
+  DB.put('tickets', rec);
+  if (Cloud.ready) Cloud.addTicket(rec, playerName);
+}
+
+/* ================= RECORDS ================= */
+let recTab = 'overview', histDept = null, histScope = 'all', scEditing = null;
+const recEl = $('#rec');
+const whenTxt = m => `${DAYS[Math.floor(m / 1440) % 7]} ${fmtT(m)}`;
+const scoreOf = list => list.reduce((x, r) => x + 2 + (r.inSla ? 3 : 0) + (r.firstTime && !r.auto ? 5 : 0) + (r.vip ? 2 : 0), 0);
+function summary(list) {
+  const n = list.length, man = list.filter(r => !r.auto);
+  return { n, avg: n ? Math.round(list.reduce((x, r) => x + r.mins, 0) / n) : 0, sla: n ? Math.round(list.filter(r => r.inSla).length / n * 100) : 0,
+    ft: man.length ? Math.round(man.filter(r => r.firstTime).length / man.length * 100) : null, vip: list.filter(r => r.vip).length, score: scoreOf(list) };
+}
+const tilesHtml = s => `<div class="rk">${[[s.n, 'Resolved'], [s.n ? s.avg + ' min' : '—', 'Avg time to fix'], [s.n ? s.sla + '%' : '—', 'Within SLA'], [s.ft == null ? '—' : s.ft + '%', 'First-time fix, by hand'], [s.vip, 'VIP tickets'], [s.score, 'Score']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
+async function openRecords(t) {
+  recTab = t; recEl.classList.add('show');
+  document.querySelectorAll('#recTabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.rt === t));
+  const body = $('#recBody'); body.innerHTML = '<div class="empty">Loading…</div>';
+  body.innerHTML = await ({ overview: recOverview, history: recHistory, scen: recScenarios, staff: recStaff, data: recData })[t]();
+  body.scrollTop = 0;
+}
+async function recOverview() {
+  const all = await DB.all('tickets'), mine = all.filter(r => r.dept === DEPT.key);
+  const cats = {}; mine.forEach(r => cats[r.cat] = (cats[r.cat] || 0) + 1);
+  const top = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 6), mx = top.length ? top[0][1] : 1;
+  let h = `<div class="rsec"><h3>This shift · ${esc(DEPT.title)}</h3>${tilesHtml(summary(all.filter(r => r.saveId === S.saveId)))}</div>
+    <div class="rsec"><h3>Your record in ${esc(DEPT.name)}, all shifts</h3>${tilesHtml(summary(mine))}
+    ${top.length ? `<h4>Most common problems</h4>${top.map(([c, n]) => `<div class="bar"><span>${esc(c)}</span><i><em style="width:${Math.round(n / mx * 100)}%"></em></i><b>${n}</b></div>`).join('')}` : '<p class="mute">Resolve tickets to build your record.</p>'}</div>
+    <div class="rsec"><h3>Every department</h3><div class="scroll"><table class="rt"><thead><tr><th>Department</th><th class="r">Resolved</th><th class="r">Avg min</th><th class="r">SLA</th><th class="r">Score</th></tr></thead><tbody>
+    ${DEPTS.map(d => { const x = summary(all.filter(r => r.dept === d.key)); return `<tr${d.key === DEPT.key ? ' class="cur"' : ''}><td>${esc(d.name)}</td><td class="r">${x.n}</td><td class="r">${x.n ? x.avg : '—'}</td><td class="r">${x.n ? x.sla + '%' : '—'}</td><td class="r">${x.score}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+  if (!Cloud.configured) h += `<div class="rsec"><h3>Cloud leaderboard</h3><p class="mute">Not connected yet. See the Data tab to set it up.</p></div>`;
+  else if (!Cloud.ready) h += `<div class="rsec"><h3>Cloud leaderboard</h3><p class="mute">Couldn't reach the cloud database: ${esc(Cloud.error || 'unknown error')}</p></div>`;
+  else { const rows = await Cloud.leaderboard(DEPT.key);
+    h += `<div class="rsec"><h3>Cloud leaderboard · ${esc(DEPT.name)}</h3>${rows.length ? `<div class="scroll"><table class="rt"><thead><tr><th>#</th><th>Player</th><th class="r">Resolved</th><th class="r">SLA</th><th class="r">Score</th></tr></thead><tbody>${rows.map((r, i) => `<tr${r.player_name === playerName ? ' class="cur"' : ''}><td>${i + 1}</td><td>${esc(r.player_name)}</td><td class="r">${esc(r.resolved)}</td><td class="r">${esc(r.sla_pct)}%</td><td class="r">${esc(r.score)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mute">No scores yet. Yours will be first.</p>'}</div>`; }
+  return h + `<p class="mute small">${all.length} resolved tickets on record ${DB.persistent ? 'in this browser’s database' : 'for this session only (this browser blocked storage)'}.</p>`;
+}
+async function histList() {
+  let list = (await DB.all('tickets', 'dept', histDept || DEPT.key)).sort((a, b) => b.at - a.at);
+  return histScope === 'shift' ? list.filter(r => r.saveId === S.saveId) : list;
+}
+async function recHistory() {
+  const d = histDept || DEPT.key, list = await histList(), shown = list.slice(0, 300);
+  return `<div class="rbar"><label>Department <select id="hDept">${DEPTS.map(x => `<option value="${x.key}" ${x.key === d ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <label>Show <select id="hScope"><option value="all" ${histScope === 'all' ? 'selected' : ''}>All shifts</option><option value="shift" ${histScope === 'shift' ? 'selected' : ''}>This shift</option></select></label>
+    <button class="btn" id="hCsv">Download CSV</button><button class="btn" id="hCopy">Copy CSV</button></div>
+    ${shown.length ? `<div class="scroll"><table class="rt"><thead><tr><th>Resolved</th><th>Ticket</th><th>Location</th><th class="r">P</th><th class="r">Min</th><th>SLA</th><th>Fixed by</th></tr></thead><tbody>
+    ${shown.map(r => `<tr><td class="nw">${whenTxt(r.resolvedAt)}</td><td>${r.vip ? '<span class="vchip">VIP</span>' : ''}${esc(r.title)}<small>${esc(r.id)} · ${esc(r.ch)} · ${r.auto ? 'automated' : r.firstTime ? 'fixed first time' : r.tried + ' wrong fix' + (r.tried > 1 ? 'es' : '')}</small></td><td>${esc(r.loc)}</td><td class="r">P${r.p}</td><td class="r">${r.mins}</td><td>${r.inSla ? '<span class="ok">Met</span>' : '<span class="bad">Missed</span>'}</td><td>${esc(r.tech)}</td></tr>`).join('')}
+    </tbody></table></div><p class="mute small">Showing ${shown.length} of ${list.length}.</p>` : '<div class="empty">No resolved tickets yet here.</div>'}`;
+}
+const csvCell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+async function historyCsv() {
+  const list = (await histList()).reverse();
+  const head = ['ticket', 'title', 'category', 'system', 'priority', 'vip_guest', 'location', 'channel', 'opened', 'resolved', 'minutes', 'within_sla', 'fixed_by', 'automated', 'first_time', 'wrong_fixes'];
+  return [head.join(','), ...list.map(r => [r.id, r.title, r.cat, r.sys, r.p, r.vip || '', r.loc, r.ch, whenTxt(r.created), whenTxt(r.resolvedAt), r.mins, r.inSla, r.tech, r.auto, r.firstTime, r.tried].map(csvCell).join(','))].join('\n');
+}
+const LOC_OPTS = () => [['anyroom', 'Any guest room'], ['room', 'Deluxe room'], ['suite', 'Master suite'], ['pres', 'Presidential suite'], ['idf', 'Floor network closet'], ['pantry', 'Floor pantry'], ['remote', 'From the office'],
+  ...[...new Set(ZONES.filter(z => !z.room && !/^IDF |^Pantry$/.test(z.name)).map(z => z.name))].sort().map(n => [n, n])];
+async function recScenarios() {
+  if (scEditing) return scForm(scEditing === 'new' ? null : SCEN.find(x => x.key === scEditing));
+  const list = SCEN.filter(x => x.dept === DEPT.key).sort((a, b) => a.cat.localeCompare(b.cat) || a.title.localeCompare(b.title));
+  return `<div class="rbar"><span>${list.filter(x => x.enabled !== false).length} of ${list.length} ${esc(DEPT.short)} scenarios are on. Turned-off scenarios never happen.</span><button class="btn gold" id="scAdd">Add a scenario</button></div>
+    <div class="scroll"><table class="rt"><thead><tr><th>On</th><th>Scenario</th><th class="r">P</th><th>Comes in through</th><th></th></tr></thead><tbody>
+    ${list.map(x => `<tr><td><input type="checkbox" class="chk" data-toggle="${esc(x.key)}" ${x.enabled !== false ? 'checked' : ''} aria-label="${esc(x.title)} on or off"></td><td>${esc(x.title)}${x.custom ? ' <span class="tagn">Custom</span>' : x.edited ? ' <span class="tagl">Edited</span>' : ''}<small>${esc(x.cat)} · ${esc(x.sys)} · ${esc(LOCN(x))}</small></td><td class="r">P${x.p}</td><td>${x.from === 'guest' ? 'InTell' : x.from === 'monitor' ? 'Switchboard' : 'Playbook'}</td><td class="nw"><button class="btn sm" data-edit="${esc(x.key)}">Edit</button>${x.custom ? ` <button class="btn sm" data-del="${esc(x.key)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function scForm(x) {
+  const v = x || { cat: CATS[0] || '', title: '', from: 'guest', loc: 'anyroom', p: 3, min: 15, sys: '', report: '', fix: '', steps: [], hours: '', resp: 'T' };
+  const fromSel = ['guest', 'monitor'].includes(v.from) ? v.from : 'staff', remote = v.resp === 'R' || v.resp === 'IT-R';
+  return `<form id="scFormEl" class="frm" novalidate><h3 class="w2">${x ? 'Edit scenario' : 'New ' + esc(DEPT.short) + ' scenario'}</h3>
+    <label class="w2">Title<input name="title" maxlength="80" value="${esc(v.title)}" placeholder="e.g. Guest locked out of the gym"></label>
+    <label>Category<input name="cat" list="catList" maxlength="40" value="${esc(v.cat)}"><datalist id="catList">${CATS.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
+    <label>System<input name="sys" maxlength="40" value="${esc(v.sys)}" placeholder="e.g. Door locks"></label>
+    <label>Comes in through<select name="fromSel"><option value="guest" ${fromSel === 'guest' ? 'selected' : ''}>InTell: a guest message</option><option value="monitor" ${fromSel === 'monitor' ? 'selected' : ''}>Switchboard: a system alert</option><option value="staff" ${fromSel === 'staff' ? 'selected' : ''}>Playbook: a staff ticket</option></select></label>
+    <label>Reported by (staff tickets)<input name="fromDept" maxlength="40" value="${esc(fromSel === 'staff' ? v.from : '')}" placeholder="e.g. Front Desk"></label>
+    <label>Where it happens<select name="loc">${LOC_OPTS().map(([k, l]) => `<option value="${esc(k)}" ${k === v.loc ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    <label>Priority<select name="p">${[1, 2, 3, 4].map(n => `<option value="${n}" ${+v.p === n ? 'selected' : ''}>P${n} · ${['Critical', 'High', 'Normal', 'Low'][n - 1]}</option>`).join('')}</select></label>
+    <label>Minutes to fix<input name="min" type="number" inputmode="numeric" min="1" max="600" value="${esc(v.min)}"></label>
+    <label>Handled<select name="resp"><option value="T" ${remote ? '' : 'selected'}>On site: the team goes there</option><option value="R" ${remote ? 'selected' : ''}>From the office</option></select></label>
+    <label class="w2">Busy hours (optional)<input name="hours" maxlength="30" value="${esc(v.hours)}" placeholder="e.g. 14-20, or 17-02 for overnight"></label>
+    <label class="w2">What they report<textarea name="report" rows="2" maxlength="300">${esc(v.report)}</textarea></label>
+    <label class="w2">The correct fix<input name="fix" maxlength="160" value="${esc(v.fix)}"></label>
+    <label class="w2">Playbook steps, one per line<textarea name="steps" rows="4" maxlength="800">${esc((v.steps || []).join('\n'))}</textarea></label>
+    <p class="err w2" id="scErr" role="alert"></p>
+    <div class="acts w2"><button type="submit" class="btn gold">${x ? 'Save changes' : 'Add scenario'}</button><button type="button" class="btn" id="scCancel">Cancel</button>${x && !x.custom && x.edited ? '<button type="button" class="btn" id="scRevert">Restore the original</button>' : ''}</div></form>`;
+}
+async function recStaff() {
+  const list = (await DB.all('people', 'saveId', S.saveId)).sort((a, b) => b.t - a.t), tot = Object.values(S.staff).reduce((x, y) => x + y, 0);
+  return `<div class="rsec"><h3>Headcount · ${tot} people</h3><div class="scroll"><table class="rt"><thead><tr><th>Department</th><th class="r">Staff</th></tr></thead><tbody>${Object.entries(S.staff).sort((a, b) => b[1] - a[1]).map(([d, n]) => `<tr><td>${esc(d)}</td><td class="r">${n}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="rsec"><h3>Comings and goings this shift</h3>${list.length ? `<div class="log">${list.slice(0, 200).map(p => `<p><b>${whenTxt(p.t)}</b>${esc(p.txt)}</p>`).join('')}</div>` : '<p class="mute">No staffing changes yet this shift.</p>'}</div>`;
+}
+async function recData() {
+  const ls = lastSaved ? new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'not yet';
+  return `<div class="rsec"><h3>Saving</h3><p class="mute">Your shift saves itself every 20 seconds and whenever you leave the page, ${DB.persistent ? 'in this browser’s database' : 'but only for this session, because this browser blocked storage'}. Last saved: ${ls}.</p>
+    <div class="rbar"><button class="btn gold" id="saveNow">Save now</button><button class="btn" id="expJson">Download a backup</button><button class="btn" id="copyJson">Copy the backup</button><label class="btn" for="impFile">Restore a backup</label><input type="file" id="impFile" accept="application/json,.json" hidden></div></div>
+    <div class="rsec"><h3>Player name</h3><p class="mute">Used on the cloud leaderboard.</p><div class="rbar"><input id="pName" class="inp" maxlength="40" value="${esc(playerName)}" aria-label="Player name"><button class="btn" id="saveName">Save name</button></div></div>
+    <div class="rsec"><h3>Cloud database</h3><p class="mute">${Cloud.configured ? (Cloud.ready ? 'Connected. Every ticket you resolve is also added to the shared history and the leaderboard.' : 'Set up, but not reachable right now: ' + esc(Cloud.error)) : 'Not connected yet. Create a free Supabase project, run supabase/schema.sql in its SQL editor, then paste the project URL and anon key into config.js. The README has the steps.'}</p></div>
+    <div class="rsec"><h3>Start over</h3><p class="mute">Start a fresh ${esc(DEPT.name)} shift. Your ticket history stays on record.</p><button class="btn" id="resetShift">Start a new ${esc(DEPT.short)} shift</button></div>`;
+}
+function download(name, text, type) {
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800); toast(`Downloading ${name}. If nothing appears, use Copy instead.`); }
+  catch (e) { toast('Downloads are blocked here. Use Copy instead.'); }
+}
+function copyText(text) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('Copied to your clipboard.'), () => toast('This browser blocked copying.')); }
+$('#recBtn').onclick = () => openRecords('overview');
+$('#recClose').onclick = () => recEl.classList.remove('show');
+recEl.addEventListener('click', e => { if (e.target.id === 'rec') recEl.classList.remove('show'); });
+$('#recTabs').addEventListener('click', e => { const b = e.target.closest('[data-rt]'); if (b) { if (b.dataset.rt !== 'scen') scEditing = null; openRecords(b.dataset.rt); } });
+$('#recBody').addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'hDept') { histDept = t.value; openRecords('history'); }
+  else if (t.id === 'hScope') { histScope = t.value; openRecords('history'); }
+  else if (t.dataset.toggle) { const x = SCEN.find(q => q.key === t.dataset.toggle); if (!x) return; x.enabled = t.checked; await DB.put('scenarios', x); await reloadScenarios(); toast(`${x.title} turned ${t.checked ? 'on' : 'off'}.`); openRecords('scen'); }
+  else if (t.id === 'impFile' && t.files[0]) {
+    try { const data = JSON.parse(await t.files[0].text()); await DB.importAll(data); await reloadScenarios(); await loadSlots(); const pn = await DB.get('meta', 'playerName'); if (pn) playerName = pn;
+      recEl.classList.remove('show'); renderPicker(); $('#intro').classList.remove('hide'); toast('Backup restored. Pick a department to continue.'); }
+    catch (err) { toast('That backup could not be read: ' + err.message); }
+  }
+});
+$('#recBody').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'hCsv') download(`halcyon-${histDept || DEPT.key}-tickets.csv`, await historyCsv(), 'text/csv');
+  else if (b.id === 'hCopy') copyText(await historyCsv());
+  else if (b.id === 'scAdd') { scEditing = 'new'; openRecords('scen'); }
+  else if (b.dataset.edit) { scEditing = b.dataset.edit; openRecords('scen'); }
+  else if (b.id === 'scCancel') { scEditing = null; openRecords('scen'); }
+  else if (b.id === 'scRevert') { const orig = DEPTS.flatMap(d => rawFor(d).map(l => parseLine(l, d.key))).find(r => r.key === scEditing); if (orig) { const cur = SCEN.find(q => q.key === scEditing); orig.enabled = !cur || cur.enabled !== false; await DB.put('scenarios', orig); await reloadScenarios(); } scEditing = null; toast('Original scenario restored.'); openRecords('scen'); }
+  else if (b.dataset.del) { if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; return; } await DB.del('scenarios', b.dataset.del); await reloadScenarios(); toast('Scenario deleted.'); openRecords('scen'); }
+  else if (b.id === 'saveNow') { await autosave(); toast(S.saveId ? 'Saved.' : 'Pick a department first.'); openRecords('data'); }
+  else if (b.id === 'expJson') download(`halcyon-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await DB.exportAll()), 'application/json');
+  else if (b.id === 'copyJson') copyText(JSON.stringify(await DB.exportAll()));
+  else if (b.id === 'saveName') { const v = $('#pName').value.trim().slice(0, 40); if (!v) { toast('Enter a name first.'); return; } playerName = v; await DB.put('meta', v, 'playerName'); toast('Player name saved.'); }
+  else if (b.id === 'resetShift') { if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to start over'; return; } newShift(DEPT.key); started = true; await autosave(); recEl.classList.remove('show'); toast(`New ${DEPT.short} shift started.`); }
+});
+$('#recBody').addEventListener('submit', async e => {
+  if (e.target.id !== 'scFormEl') return; e.preventDefault();
+  const f = new FormData(e.target), g = k => String(f.get(k) || '').trim(), err = $('#scErr');
+  const title = g('title'), cat = g('cat'), report = g('report'), fix = g('fix'), hours = g('hours');
+  if (!title || !cat || !report || !fix) { err.textContent = 'Add a title, a category, what they report and the correct fix.'; return; }
+  if (hours && !/^\d{1,2}-\d{1,2}(,\d{1,2}-\d{1,2})*$/.test(hours)) { err.textContent = 'Write busy hours like 14-20, or 17-02 for overnight.'; return; }
+  const base = scEditing && scEditing !== 'new' ? SCEN.find(q => q.key === scEditing) : null;
+  if (!base && SCEN.some(q => q.dept === DEPT.key && q.title.toLowerCase() === title.toLowerCase())) { err.textContent = 'A scenario with that title already exists here.'; return; }
+  const steps = g('steps').split('\n').map(q => q.trim()).filter(Boolean), remote = g('resp') === 'R';
+  const rec = { ...(base || {}), key: base ? base.key : `${DEPT.key}:custom-${slug(title)}-${DB.uid().slice(-4)}`, dept: DEPT.key, cat, title,
+    from: g('fromSel') === 'staff' ? (g('fromDept') || DEPT.name) : g('fromSel'), loc: g('loc'), p: +g('p') || 3, min: Math.max(1, Math.min(600, +g('min') || 15)),
+    sys: g('sys') || cat, report, fix, steps: steps.length ? steps : [fix], hours,
+    resp: remote ? (DEPT.key === 'it' ? 'IT-R' : 'R') : (base && !['R', 'IT-R'].includes(base.resp) ? base.resp : (DEPT.key === 'it' ? 'IT' : 'T')),
+    cascade: base ? base.cascade || [] : [], effect: base ? base.effect || '' : '', enabled: base ? base.enabled !== false : true, custom: base ? !!base.custom : true, edited: base ? !base.custom : false };
+  delete rec.id;
+  await DB.put('scenarios', rec); await reloadScenarios(); scEditing = null;
+  toast(base ? 'Scenario saved.' : 'Scenario added. It can now happen in the hotel.'); openRecords('scen');
+});
 $('#towerBtn').onclick = $('#fTower').onclick = () => enterTower();
 $('#entBtn').onclick = () => { enterTower(); flyTo(new THREE.Vector3(ENT_X + 15, 7.5, -40), new THREE.Vector3(ENT_X, 1.6, -15.5), 1.8); closeSheets(); };
 $('#fUp').onclick = () => stepFloor(1); $('#fDown').onclick = () => stepFloor(-1);
 function stepFloor(d) { if (viewFloor == null) return; const i = FLOORS.findIndex(f => f.n === viewFloor) + d; if (FLOORS[i]) enterFloor(FLOORS[i].n); }
 addEventListener('keydown', e => {
   if (e.target.matches('input,select,textarea')) return;
-  if (e.key === 'Escape') { if (started && !$('#intro').classList.contains('hide')) $('#intro').classList.add('hide'); else if ($('#lib').classList.contains('show')) $('#lib').classList.remove('show'); else if (openId) { openId = null; renderOps(); } else if (viewFloor != null) enterTower(); }
+  if (e.key === 'Escape') { if (recEl.classList.contains('show')) recEl.classList.remove('show'); else if (started && !$('#intro').classList.contains('hide')) $('#intro').classList.add('hide'); else if ($('#lib').classList.contains('show')) $('#lib').classList.remove('show'); else if (openId) { openId = null; renderOps(); } else if (viewFloor != null) enterTower(); }
   else if (e.key === ' ') { e.preventDefault(); setSpeed(S.speed ? 0 : lastSpeed); }
   else if (e.key === 'ArrowUp' && viewFloor != null) { e.preventDefault(); stepFloor(1); }
   else if (e.key === 'ArrowDown' && viewFloor != null) { e.preventDefault(); stepFloor(-1); }
@@ -1566,7 +1790,7 @@ function tick() {
   uiT += dt;
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('#toast').style.display = 'none'; }
   if (uiT > .25) {
-    uiT = 0;
+    uiT = 0; saveT += .25; if (saveT > 20) { saveT = 0; autosave(); }
     $('#time').textContent = fmtT(S.t); $('#day').textContent = DAYS[S.day % 7];
     $('#occ').textContent = 'Occupancy ' + (88 + Math.round(4 * Math.sin(S.t / 300))) + '%';
     syncMarkers(false); syncVipStars();
@@ -1584,5 +1808,11 @@ applySky(S.hour);
 setTimeout(() => { if (!sign) makeSign(); }, 2500);
 flyTo(new THREE.Vector3(150, 70, -330), new THREE.Vector3(0, 100, 0), 3.2);
 spawnWorkforce(); S.staff = { ...STAFF0 }; S.eom = EOM0.map(e => ({ ...e })); drawEOM(); (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(drawEOM); setDept('it'); renderPicker(); tick();
-window.HALCYON = { VIPS, evs, workers, camera, controls, S, get SC() { return SC; }, FLOORS, ROOMS, enterFloor, enterTower, createTicket, setDept, teamTurnover, get responders() { return responders; }, get flying() { return !!fly; } };
+(async () => {
+  await DB.open(); await seedScenarios(); await reloadScenarios();
+  const pn = await DB.get('meta', 'playerName'); if (pn) playerName = pn;
+  await loadSlots(); renderPicker();
+  if (await Cloud.init()) say('Cloud database connected. Your fixes now count on the shared leaderboard.', 0);
+})();
+window.HALCYON = { DB, autosave, pickDept, get SCEN() { return SCEN; }, VIPS, evs, workers, camera, controls, S, get SC() { return SC; }, FLOORS, ROOMS, enterFloor, enterTower, createTicket, setDept, teamTurnover, get responders() { return responders; }, get flying() { return !!fly; } };
 }

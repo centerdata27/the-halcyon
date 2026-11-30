@@ -138,7 +138,11 @@ details[open] summary::after{content:"–"}
 .intro .box{max-width:820px;padding:26px 26px 22px;max-height:92vh;overflow-y:auto}
 .intro.hide{display:none}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:12px}
-.dcard{text-align:left;background:rgba(18,53,56,.6);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-height:44px}
+.dcard{text-align:left;background:rgba(18,53,56,.6);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px}
+.dmain{background:none;border:0;padding:0;text-align:left;display:flex;flex-direction:column;gap:3px;color:inherit;min-height:44px}
+.dnew{background:none;border:0;padding:6px 0 0;text-align:left;color:var(--champ);text-decoration:underline;font-size:13px;min-height:32px}
+.dcard small.sv{color:var(--ok)}
+.cont{width:100%;margin:12px 0 2px;min-height:48px;white-space:normal;text-align:left;padding:8px 16px;border-radius:12px}
 .dcard:hover,.dcard.cur{border-color:var(--champ);background:rgba(205,179,138,.12)}
 .dcard b{font:600 21px/1.1 "Cormorant Garamond",serif}
 .dcard span{font-size:13px;color:var(--champ)}
@@ -154,7 +158,8 @@ details[open] summary::after{content:"–"}
 .intro ul{margin:0 0 16px;padding-left:18px;color:#d9d3c7;font-size:14.5px}
 .intro small{display:block;color:var(--mute);font-size:12.5px;margin-top:12px}
 .mobnav{display:none}
-@media (max-width:1320px){#occ,.brand span{display:none}}
+@media (max-width:1600px){#occ,.brand span{display:none}}
+@media (max-width:1380px){.sstate{display:none}.seg button{padding:0 9px}}
 @media (max-width:1100px){#ops{width:340px}#ticker{right:364px}#ftitle{max-width:calc(100vw - 640px)}}
 @media (max-width:900px){
   .top{top:8px;left:8px;right:8px;gap:8px;padding:6px 10px}
@@ -171,6 +176,42 @@ details[open] summary::after{content:"–"}
   .mobnav button[aria-pressed=true]{background:rgba(205,179,138,.18);color:var(--pearl)}
 }
 .ds{display:none}
+.sstate{font-size:12px;color:var(--ok)}
+#rec .box{width:min(960px,100%)}
+#recTabs{overflow-x:auto;flex:none;min-height:44px}#recTabs button{flex:1 0 auto;padding:0 14px}
+#recBody{padding:4px 0 16px}
+.rsec{padding:14px 16px;border-bottom:1px solid rgba(205,179,138,.14)}
+.rsec h3{margin:0 0 10px;font:600 20px/1.15 "Cormorant Garamond",serif}
+.rsec h4{margin:14px 0 6px;font-size:13px;font-weight:500;color:var(--champ)}
+.rk{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.rk div{background:rgba(10,26,28,.95);padding:10px 12px}.rk b{display:block;font:500 24px/1.1 "Cormorant Garamond",serif;color:var(--champ2);font-variant-numeric:tabular-nums}.rk span{font-size:12px;color:var(--mute)}
+.bar{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr) 40px;gap:10px;align-items:center;font-size:13px;margin:5px 0}
+.bar i{display:block;height:10px;background:rgba(255,255,255,.06);border-radius:5px;overflow:hidden}.bar em{display:block;height:100%;background:var(--champ);border-radius:5px}.bar b{text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+.rbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 16px;font-size:13px;color:var(--mute)}
+.rbar select,.inp{background:var(--lac2);border:1px solid var(--line);border-radius:8px;padding:0 10px;min-height:40px;font-size:16px;color:var(--pearl)}
+.rbar label{display:flex;gap:6px;align-items:center}
+.rbar .btn{min-height:38px}
+.rbar span{flex:1 1 220px}
+.rt{width:100%;border-collapse:collapse;font-size:13.5px}
+.rt th{font-weight:500;color:var(--champ);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:12.5px}
+.rt td{padding:8px 10px;border-bottom:1px solid rgba(205,179,138,.1);vertical-align:top}
+.rt td small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.rt .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rt .nw{white-space:nowrap}
+.rt tr.cur td{background:rgba(205,179,138,.08)}
+.scroll{overflow-x:auto;padding:0 6px}
+.ok{color:var(--ok)}.bad{color:var(--p1)}
+.mute{color:var(--mute);font-size:13.5px;margin:0 0 8px}.small{font-size:12.5px;padding:0 16px}
+.btn.sm{min-height:34px;padding:0 12px;font-size:13px}
+.chk{width:20px;height:20px;accent-color:#cdb38a}
+.frm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;padding:14px 16px}
+.frm h3{margin:0;font:600 22px "Cormorant Garamond",serif}
+.frm label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--champ)}
+.frm input,.frm select,.frm textarea{background:var(--lac2);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:16px;color:var(--pearl);font-family:inherit;min-height:42px}
+.frm textarea{resize:vertical}
+.frm .w2{grid-column:1/-1}
+.err{color:var(--p1);font-size:13.5px;margin:0;min-height:1em}
+@media (max-width:600px){.frm{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr) 90px 34px}}
 .vip{padding:12px 14px;border-bottom:1px solid rgba(205,179,138,.12)}
 .vh{display:flex;gap:8px;align-items:center}
 .vh b{font:600 19px/1.15 "Cormorant Garamond",serif}
@@ -189,7 +230,7 @@ details[open] summary::after{content:"–"}
 
 <header class="top glass">
   <div class="brand"><div class="mono">H</div><div><b>The Halcyon</b><span>Central Park South · New York · 244 rooms · 54 floors</span></div></div>
-  <div class="clock"><span id="day">Mon</span><b id="time">16:30</b><span id="occ">Occupancy 92%</span></div>
+  <div class="clock"><span id="day">Mon</span><b id="time">16:30</b><span id="occ">Occupancy 92%</span><span id="saveState" class="sstate"></span></div>
   <div class="seg" id="speed" role="group" aria-label="Simulation speed">
     <button data-s="0" aria-pressed="false" aria-label="Pause">❚❚</button>
     <button data-s="1" aria-pressed="true">1×</button>
@@ -198,6 +239,7 @@ details[open] summary::after{content:"–"}
   </div>
   <button class="btn on" id="mode" aria-pressed="true">Automation on</button>
   <button class="btn" id="deptBtn" title="Change department">Information Technology ▾</button>
+  <button class="btn" id="recBtn">Records</button>
   <button class="btn gold" id="libBtn">Trigger scenario</button>
 </header>
 
@@ -247,10 +289,25 @@ details[open] summary::after{content:"–"}
   </div>
 </div>
 
+<div class="modal" id="rec" role="dialog" aria-modal="true" aria-labelledby="recH">
+  <div class="box glass">
+    <div class="ph"><h2 id="recH">Hotel records</h2><button class="ib" id="recClose" aria-label="Close">×</button></div>
+    <div class="tabs" id="recTabs" role="tablist">
+      <button role="tab" data-rt="overview" aria-selected="true">Overview</button>
+      <button role="tab" data-rt="history" aria-selected="false">Ticket history</button>
+      <button role="tab" data-rt="scen" aria-selected="false">Scenarios</button>
+      <button role="tab" data-rt="staff" aria-selected="false">Staff log</button>
+      <button role="tab" data-rt="data" aria-selected="false">Data</button>
+    </div>
+    <div class="scrolly" id="recBody"></div>
+  </div>
+</div>
+
 <div class="intro" id="intro">
   <div class="box glass">
     <h1>The Halcyon</h1>
     <p>A 54-floor luxury hotel on Central Park South: 244 rooms, master and presidential suites, and every department in its own office. Choose where you want to work. You play Kevin Delacruz as the head of that department, with your own team, office and day-to-day situations. People come and go: staff get hired, resign and get let go as the days run.</p>
+    <div id="contWrap"></div>
     <div class="dgrid" id="dgrid"></div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px"><button class="btn" id="introSkip">Look around the tower first</button><small style="margin:0">Fictional hotel. All guests, staff and incidents are simulated. Switching departments starts a fresh shift.</small></div>
   </div>
@@ -266,6 +323,9 @@ details[open] summary::after{content:"–"}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="scenarios.js"></script>
 <script src="depts.js"></script>
+<script src="db.js"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
 <script src="sim.js"></script>
 </body>
 </html>
