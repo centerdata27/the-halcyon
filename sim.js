@@ -1476,6 +1476,18 @@ function seedPerformance() {
 }
 
 /* ================= SAVES (local database) ================= */
+let DAYLOG = { total: 0, byDept: {}, best: {} };
+const MILESTONES = [7, 14, 30, 50, 100, 180, 365, 500, 1000];
+function countDay(n) {
+  if (!started || n <= 0) return;
+  S.shiftDays = (S.shiftDays || 0) + n; DAYLOG.total += n;
+  DAYLOG.byDept[DEPT.key] = (DAYLOG.byDept[DEPT.key] || 0) + n;
+  DAYLOG.best[DEPT.key] = Math.max(DAYLOG.best[DEPT.key] || 0, S.shiftDays);
+  DB.put('meta', DAYLOG, 'days').catch(() => {});
+  const m = MILESTONES.find(x => x === DAYLOG.total);
+  say(m ? `Milestone: ${m} days cycled through at The Halcyon. Day ${S.shiftDays + 1} of this ${DEPT.short} shift begins.` : `Day ${S.shiftDays + 1} of your ${DEPT.short} shift begins. ${DAYLOG.total} day${DAYLOG.total === 1 ? '' : 's'} cycled through in total.`, 0);
+  if (m) toast(`${m} days cycled through. Nice run.`);
+}
 let started = false, SLOTS = {}, LASTSAVE = null, playerName = 'Kevin Delacruz', saveT = 0, lastSaved = 0;
 const SEED_VERSION = 1;
 async function seedScenarios() {
@@ -1496,7 +1508,7 @@ async function loadSlots() {
   const l = await DB.get('meta', 'last'); LASTSAVE = l && SLOTS[l.dept] && SLOTS[l.dept].id === l.id ? SLOTS[l.dept] : null;
 }
 function snapshot() {
-  return { id: S.saveId, dept: DEPT.key, t: S.t, guest: S.guest, stat: { ...S.stat }, staff: { ...S.staff }, hires: S.hires, leavers: S.leavers,
+  return { id: S.saveId, dept: DEPT.key, t: S.t, days: S.shiftDays || 0, guest: S.guest, stat: { ...S.stat }, staff: { ...S.staff }, hires: S.hires, leavers: S.leavers,
     eom: S.eom.map(e => ({ ...e })), people: S.people.slice(0, 30), seq: S.seq, nextStaff: S.nextStaff, nextTurn: S.nextTurn, nextVip,
     speed: S.speed || lastSpeed, auto: S.auto, load: S.load, autoGen: S.autoGen,
     team: responders.filter(a => !a.player && !a.leaving).map(a => ({ spec: a.spec, name: a.name, newHire: !!a.newHire, joined: a.joined || 0 })),
@@ -1521,7 +1533,7 @@ function syncControls() {
 function restoreGame(sv) {
   setDept(sv.dept, { noSeed: true });
   Object.assign(S, { t: sv.t, guest: sv.guest, stat: { ...sv.stat }, staff: { ...sv.staff }, hires: sv.hires || 0, leavers: sv.leavers || 0, eom: sv.eom || S.eom, people: sv.people || [],
-    nextStaff: sv.nextStaff, nextTurn: sv.nextTurn, auto: sv.auto !== false, load: sv.load || 'Normal', autoGen: sv.autoGen !== false, seq: sv.seq || S.seq, saveId: sv.id });
+    nextStaff: sv.nextStaff, nextTurn: sv.nextTurn, auto: sv.auto !== false, load: sv.load || 'Normal', autoGen: sv.autoGen !== false, seq: sv.seq || S.seq, saveId: sv.id, shiftDays: sv.days != null ? sv.days : Math.floor(sv.t / 1440) });
   S.hour = (S.t / 60) % 24; S.day = Math.floor(S.t / 1440); skyT = -1;
   responders.filter(a => !a.player).forEach(removeAgent);
   (sv.team || []).forEach(m => { const b = mkMember({ ...m.spec, name: m.name }); if (m.newHire) { b.newHire = true; b.joined = m.joined; } responders.push(b); });
@@ -1534,7 +1546,7 @@ function restoreGame(sv) {
   if (viewFloor != null) buildInterior(viewFloor);
   renderDir(); renderOps();
 }
-function newShift(key) { setDept(key); S.saveId = key + '-' + DB.uid(); S.people = []; S.hires = 0; S.leavers = 0; }
+function newShift(key) { setDept(key); S.saveId = key + '-' + DB.uid(); S.people = []; S.hires = 0; S.leavers = 0; S.shiftDays = 0; }
 async function pickDept(key, fresh) {
   const office = () => zoneByName(DEPT.office)[0].floor;
   if (started && DEPT.key === key && !fresh) { $('#intro').classList.add('hide'); enterFloor(office()); return; }
@@ -1545,7 +1557,7 @@ async function pickDept(key, fresh) {
   started = true; following = null; $('#intro').classList.add('hide'); enterFloor(office());
   autosave();
 }
-const slotLine = sv => `${DAYS[Math.floor(sv.t / 1440) % 7]} ${fmtT(sv.t)} · ${sv.stat.resolved} resolved · saved ${new Date(sv.savedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+const slotLine = sv => `Day ${(sv.days != null ? sv.days : Math.floor(sv.t / 1440)) + 1} · ${DAYS[Math.floor(sv.t / 1440) % 7]} ${fmtT(sv.t)} · ${sv.stat.resolved} resolved · saved ${new Date(sv.savedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
 function renderPicker() {
   $('#contWrap').innerHTML = LASTSAVE && !started ? `<button class="btn gold cont" id="contBtn">Continue as ${esc(DEPTS.find(d => d.key === LASTSAVE.dept).title)} · ${esc(slotLine(LASTSAVE))}</button>` : '';
   $('#dgrid').innerHTML = DEPTS.map(d => { const z = zoneByName(d.office)[0], sv = SLOTS[d.key];
@@ -1609,11 +1621,14 @@ async function recOverview() {
   const all = await DB.all('tickets'), mine = all.filter(r => r.dept === DEPT.key);
   const cats = {}; mine.forEach(r => cats[r.cat] = (cats[r.cat] || 0) + 1);
   const top = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 6), mx = top.length ? top[0][1] : 1;
-  let h = `<div class="rsec"><h3>This shift · ${esc(DEPT.title)}</h3>${tilesHtml(summary(all.filter(r => r.saveId === S.saveId)))}</div>
+  const dd = DAYLOG.byDept[DEPT.key] || 0, bestD = DEPTS.reduce((a, d) => (DAYLOG.byDept[d.key] || 0) > (DAYLOG.byDept[a.key] || 0) ? d : a, DEPTS[0]);
+  let h = `<div class="rsec"><h3>Days cycled through</h3><div class="rk">${[[(S.shiftDays || 0) + 1, 'Current day of this shift'], [S.shiftDays || 0, 'Days completed this shift'], [dd, 'Days in ' + esc(DEPT.short) + ', all shifts'], [DAYLOG.best[DEPT.key] || 0, 'Longest ' + esc(DEPT.short) + ' shift'], [DAYLOG.total, 'Days in total, every department'], [DAYLOG.total ? esc(bestD.short) : '—', 'Most days worked in']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    <p class="mute" style="margin-top:10px">A day counts each time the hotel clock passes midnight while you're on shift. ${(() => { const nx = MILESTONES.find(x => x > DAYLOG.total); return nx ? `Next milestone: ${nx} days.` : ''; })()}</p></div>
+    <div class="rsec"><h3>This shift · ${esc(DEPT.title)}</h3>${tilesHtml(summary(all.filter(r => r.saveId === S.saveId)))}</div>
     <div class="rsec"><h3>Your record in ${esc(DEPT.name)}, all shifts</h3>${tilesHtml(summary(mine))}
     ${top.length ? `<h4>Most common problems</h4>${top.map(([c, n]) => `<div class="bar"><span>${esc(c)}</span><i><em style="width:${Math.round(n / mx * 100)}%"></em></i><b>${n}</b></div>`).join('')}` : '<p class="mute">Resolve tickets to build your record.</p>'}</div>
-    <div class="rsec"><h3>Every department</h3><div class="scroll"><table class="rt"><thead><tr><th>Department</th><th class="r">Resolved</th><th class="r">Avg min</th><th class="r">SLA</th><th class="r">Score</th></tr></thead><tbody>
-    ${DEPTS.map(d => { const x = summary(all.filter(r => r.dept === d.key)); return `<tr${d.key === DEPT.key ? ' class="cur"' : ''}><td>${esc(d.name)}</td><td class="r">${x.n}</td><td class="r">${x.n ? x.avg : '—'}</td><td class="r">${x.n ? x.sla + '%' : '—'}</td><td class="r">${x.score}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+    <div class="rsec"><h3>Every department</h3><div class="scroll"><table class="rt"><thead><tr><th>Department</th><th class="r">Resolved</th><th class="r">Avg min</th><th class="r">SLA</th><th class="r">Score</th><th class="r">Days</th></tr></thead><tbody>
+    ${DEPTS.map(d => { const x = summary(all.filter(r => r.dept === d.key)); return `<tr${d.key === DEPT.key ? ' class="cur"' : ''}><td>${esc(d.name)}</td><td class="r">${x.n}</td><td class="r">${x.n ? x.avg : '—'}</td><td class="r">${x.n ? x.sla + '%' : '—'}</td><td class="r">${x.score}</td><td class="r">${DAYLOG.byDept[d.key] || 0}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   if (!Cloud.configured) h += `<div class="rsec"><h3>Cloud leaderboard</h3><p class="mute">Not connected yet. See the Data tab to set it up.</p></div>`;
   else if (!Cloud.ready) h += `<div class="rsec"><h3>Cloud leaderboard</h3><p class="mute">Couldn't reach the cloud database: ${esc(Cloud.error || 'unknown error')}</p></div>`;
   else { const rows = await Cloud.leaderboard(DEPT.key);
@@ -1712,7 +1727,7 @@ $('#recBody').addEventListener('change', async e => {
   else if (t.id === 'hScope') { histScope = t.value; openRecords('history'); }
   else if (t.dataset.toggle) { const x = SCEN.find(q => q.key === t.dataset.toggle); if (!x) return; x.enabled = t.checked; await DB.put('scenarios', x); await reloadScenarios(); toast(`${x.title} turned ${t.checked ? 'on' : 'off'}.`); openRecords('scen'); }
   else if (t.id === 'impFile' && t.files[0]) {
-    try { const data = JSON.parse(await t.files[0].text()); await DB.importAll(data); await reloadScenarios(); await loadSlots(); const pn = await DB.get('meta', 'playerName'); if (pn) playerName = pn;
+    try { const data = JSON.parse(await t.files[0].text()); await DB.importAll(data); await reloadScenarios(); await loadSlots(); const pn = await DB.get('meta', 'playerName'); if (pn) playerName = pn; const dl = await DB.get('meta', 'days'); if (dl) DAYLOG = { total: dl.total || 0, byDept: dl.byDept || {}, best: dl.best || {} };
       recEl.classList.remove('show'); renderPicker(); $('#intro').classList.remove('hide'); toast('Backup restored. Pick a department to continue.'); }
     catch (err) { toast('That backup could not be read: ' + err.message); }
   }
@@ -1855,7 +1870,7 @@ function tick() {
   const T = dt * S.speed;
   // sim time
   if (T > 0) {
-    S.t += T; S.hour = (S.t / 60) % 24; const d = Math.floor(S.t / 1440); if (d !== S.day) S.day = d;
+    S.t += T; S.hour = (S.t / 60) % 24; const d = Math.floor(S.t / 1440); if (d !== S.day) { if (d > S.day) countDay(d - S.day); S.day = d; }
     S.pend.sort((a, b) => a.t - b.t); while (S.pend.length && S.pend[0].t <= S.t) S.pend.shift().fn();
     if (S.autoGen && S.tickets.length < CAP[S.load]) {
       const h = S.hour, hf = h < 5 ? .45 : (h >= 7 && h < 10) ? 1.25 : (h >= 15 && h < 20) ? 1.45 : 1;
@@ -1945,7 +1960,7 @@ function tick() {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('#toast').style.display = 'none'; }
   if (uiT > .25) {
     uiT = 0; saveT += .25; if (saveT > 20) { saveT = 0; autosave(); }
-    $('#time').textContent = fmtT(S.t); $('#day').textContent = DAYS[S.day % 7];
+    $('#time').textContent = fmtT(S.t); $('#day').textContent = `Day ${(S.shiftDays || 0) + 1} · ${DAYS[S.day % 7]}`;
     $('#occ').textContent = 'Occupancy ' + Math.round(occRate() * 100) + '%';
     { const st = rateStatus(S.guest), c = $('#rateChip'); c.className = 'chip ' + st.cls; $('#rateStars').textContent = starStr(S.guest); $('#rateVal').textContent = S.guest.toFixed(2); $('#rateLbl').textContent = st.label;
       $('#revVal').textContent = money(revTotal(S.rev.today), true); $('#ghVal').textContent = inHouse().guests; }
@@ -1967,6 +1982,7 @@ spawnWorkforce(); seedPerformance(); S.staff = { ...STAFF0 }; S.eom = EOM0.map(e
 (async () => {
   await DB.open(); await seedScenarios(); await reloadScenarios();
   const pn = await DB.get('meta', 'playerName'); if (pn) playerName = pn;
+  const dl = await DB.get('meta', 'days'); if (dl) DAYLOG = { total: dl.total || 0, byDept: dl.byDept || {}, best: dl.best || {} };
   await loadSlots(); renderPicker();
   if (await Cloud.init()) say('Cloud database connected. Your fixes now count on the shared leaderboard.', 0);
 })();
